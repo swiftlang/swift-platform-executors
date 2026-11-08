@@ -265,10 +265,7 @@ struct UDPSocketTests {
     try await server.close()
   }
 
-  @Test(
-    .disabled("Leasing buffers is not implemented in the executors yet"),
-    arguments: PThreadIOBackend.tested
-  )
+  @Test(arguments: PThreadIOBackend.tested)
   @available(anyAppleOS 27.0, *)
   func exchangeWithBuffersFromTheExecutor(ioBackend: PThreadIOBackend) async throws {
     try await PThreadExecutor.withExecutor(name: "UDPSocketTest", ioBackend: ioBackend) { executor in
@@ -298,10 +295,7 @@ struct UDPSocketTests {
     }
   }
 
-  @Test(
-    .disabled("Leasing buffers is not implemented in the executors yet"),
-    arguments: PThreadIOBackend.tested
-  )
+  @Test(arguments: PThreadIOBackend.tested)
   @available(anyAppleOS 27.0, *)
   func connectedSocketReadsAndWritesWithBuffersFromTheExecutor(ioBackend: PThreadIOBackend) async throws {
     try await PThreadExecutor.withExecutor(name: "UDPSocketTest", ioBackend: ioBackend) { executor in
@@ -321,6 +315,33 @@ struct UDPSocketTests {
 
         try await client.close()
         try await server.close()
+      }
+    }
+  }
+
+  @Test(arguments: PThreadIOBackend.tested)
+  @available(anyAppleOS 27.0, *)
+  func receivesRecycleTheirBuffers(ioBackend: PThreadIOBackend) async throws {
+    try await PThreadExecutor.withExecutor(name: "UDPSocketTest", ioBackend: ioBackend) { executor in
+      try await withTaskExecutorPreference(executor) {
+        try await withOperationScheduler(executor) {
+          var server = try await UDPSocket.bind(to: Self.loopbackV4)
+          var client = try await UDPSocket.bind(to: Self.loopbackV4)
+          let serverAddress = try server.localAddress
+          let clientAddress = try client.localAddress
+
+          for round in 0..<64 {
+            let message = Array("datagram \(round)".utf8)
+            try await client.send(to: serverAddress, minimumSize: message.count) { span in span.append(bytes: message) }
+            let (datagram, sender) = try await server.receive { span, sender in (span.bytesArray(), sender) }
+            #expect(datagram == message)
+            #expect(sender == clientAddress)
+          }
+
+          try await client.close()
+          try await server.close()
+        }
+        #expect(executor.freeBufferCounts().receive == 1)
       }
     }
   }
