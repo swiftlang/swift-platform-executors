@@ -374,10 +374,7 @@ struct FileTests {
     }
   }
 
-  @Test(
-    .disabled("Leasing buffers is not implemented in the executors yet"),
-    arguments: PThreadIOBackend.tested
-  )
+  @Test(arguments: PThreadIOBackend.tested)
   @available(anyAppleOS 27.0, *)
   func readAndWriteWithBuffersFromTheExecutor(ioBackend: PThreadIOBackend) async throws {
     try await Self.withTemporaryFile(ioBackend: ioBackend) { path in
@@ -390,6 +387,109 @@ struct FileTests {
       #expect(try await readable.read(at: 0) { span in span.bytesArray() } == Array("readable and writable".utf8))
       try await readable.close()
     }
+  }
+
+  @Test(arguments: PThreadIOBackend.tested, [1, 4])
+  @available(anyAppleOS 27.0, *)
+  func writeAndReadBackWithSmallBuffersFromTheExecutor(
+    ioBackend: PThreadIOBackend,
+    poolSize: Int
+  ) async throws {
+    try await Self.writeAndReadBackWithSmallBuffers(
+      ioBackend: Self.small(ioBackend, bufferSize: 128),
+      poolSize: poolSize
+    )
+  }
+
+  @available(anyAppleOS 27.0, *)
+  private static func writeAndReadBackWithSmallBuffers(
+    ioBackend: PThreadIOBackend,
+    poolSize: Int
+  ) async throws {
+    try await Self.withTemporaryFile(ioBackend: ioBackend, poolSize: poolSize) { path in
+      let file = try await File.open(path: path)
+      let payload = (0..<1000).map { UInt8(truncatingIfNeeded: $0 &* 13) }
+
+      // The closure can only fill one buffer, so the file is written in pieces.
+      var offset = 0
+      while offset < payload.count {
+        let written = try await file.write(
+          at: Int64(offset),
+          minimumSize: min(128, payload.count - offset)
+        ) { span in
+          let count = min(span.freeCapacity, payload.count - offset)
+          span.append(bytes: Array(payload[offset..<(offset + count)]))
+          return count
+        }
+        offset += written
+      }
+
+      var contents = [UInt8]()
+      while true {
+        let piece = try await file.read(at: Int64(contents.count)) {
+          span
+          in span.bytesArray()
+        }
+        if piece.isEmpty {
+          break
+        }
+        contents += piece
+      }
+      #expect(contents == payload)
+      try await file.close()
+    }
+  }
+
+  @Test(arguments: PThreadIOBackend.tested)
+  @available(anyAppleOS 27.0, *)
+  func fileBuffersAreRecycledAcrossManyOperations(ioBackend: PThreadIOBackend) async throws {
+    let path = "/tmp/platform-executors-file-test-\(UInt64.random(in: .min ... .max))"
+    defer { unsafe unlink(path) }
+    try await PThreadTaskExecutor.withExecutor(name: "FileTest", poolSize: 1, ioBackend: Self.small(ioBackend)) {
+      executor in
+      try await withTaskExecutorPreference(executor) {
+        let file = try await File.open(path: path)
+        for round in 0..<64 {
+          let message = Array("file round \(round)".utf8)
+          try await file.write(
+            at: 0,
+            minimumSize: message.count
+          ) { span in
+            span.append(bytes: message)
+          }
+          let readBack = try await file.read(at: 0) { span in
+            span.bytesArray()
+          }
+          #expect(readBack == message)
+        }
+        // A read at the end of the file hands out an empty span and still gives the buffer back.
+        for _ in 0..<16 {
+          #expect(try await file.read(at: 1_000_000) { span in span.byteCount } == 0)
+        }
+        try await file.close()
+        // Pools that didn't reuse their buffers would keep a second one.
+        let counts = executor.freeBufferCounts()
+        #expect(counts.file == 1)
+        #expect(counts.write == 1)
+      }
+    }
+  }
+
+  /// A configuration with small buffers of one size, of which the pools keep few.
+  @available(anyAppleOS 27.0, *)
+  private static func small(
+    _ ioBackend: PThreadIOBackend,
+    bufferSize: Int = 256,
+    retainedBufferCount: Int = 2
+  ) -> PThreadIOBackend {
+    let pool = PThreadIOBackend.ProvidedBuffers.Pool(
+      minimumBufferSize: bufferSize,
+      maximumBufferSize: bufferSize,
+      retainedByteCount: bufferSize * retainedBufferCount
+    )
+    var ioBackend = ioBackend
+    ioBackend.providedBuffers = .init(receive: pool, write: pool, file: pool)
+    return ioBackend
   }
 }
 
