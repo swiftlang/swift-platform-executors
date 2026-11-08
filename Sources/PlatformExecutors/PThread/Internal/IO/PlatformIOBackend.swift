@@ -116,6 +116,15 @@ enum PlatformIOBackend: ~Copyable {
     }
   }
 
+  #if ExperimentalIO && !os(WASI)
+  /// The buffers that the mechanism lends to operations that don't take a buffer from their caller.
+  ///
+  /// - Parameter configuration: The configuration the mechanism was created with, which sizes the buffers.
+  func bufferPools(_ configuration: PThreadIOBackend.ProvidedBuffers) -> BufferPools {
+    BufferPools(configuration)
+  }
+  #endif
+
   #if ExperimentalIO
   /// Performs the operation if the mechanism can perform it without waiting.
   ///
