@@ -19,6 +19,9 @@ public struct PThreadTCPConnection: Sendable {
   /// The file descriptor of the socket.
   package var fileDescriptor: CInt
 
+  /// The state of the sizer of the buffers that the socket receives into.
+  internal var receiveSizerState = AdaptiveReceiveBufferSizer.State()
+
   internal init(fileDescriptor: CInt) {
     self.fileDescriptor = fileDescriptor
   }

@@ -270,6 +270,9 @@ package final class PThreadExecutor: TaskExecutor, @unchecked Sendable {
   /// The identity of the next submitted operation.
   private let _nextOperationID = Atomic<UInt>(1)
 
+  /// Allocates the receive buffers that threads other than the executor's lease.
+  package let receiveBufferAllocator: BufferAllocator
+
   /// Allocates the write buffers that threads other than the executor's lease.
   package let writeBufferAllocator: BufferAllocator
   #endif
@@ -421,6 +424,7 @@ package final class PThreadExecutor: TaskExecutor, @unchecked Sendable {
     )
     self.wakeupHandle = self._threadBoundState._backend.wakeupHandle
     #if ExperimentalIO && !os(WASI)
+    self.receiveBufferAllocator = self._threadBoundState._bufferPools.receive.allocator
     self.writeBufferAllocator = self._threadBoundState._bufferPools.write.allocator
     #endif
   }

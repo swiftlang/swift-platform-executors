@@ -109,11 +109,18 @@ public struct LeasedBuffer: ~Copyable, @unchecked Sendable {
   ///
   /// - Parameter body: The closure to invoke with the span.
   /// - Returns: Whatever is returned by `body`.
-  public mutating func edit<Return: ~Copyable>(
-    _ body: (inout OutputRawSpan) -> Return
-  ) -> Return {
+  /// - Throws: Whatever `body` throws. The bytes that it initialized before stay in the buffer.
+  public mutating func edit<Return: ~Copyable, Failure: Error>(
+    _ body: (inout OutputRawSpan) throws(Failure) -> Return
+  ) throws(Failure) -> Return {
     var span = unsafe OutputRawSpan(buffer: self.memory, initializedCount: self.initializedCount)
-    let result = body(&span)
+    let result: Return
+    do throws(Failure) {
+      result = try body(&span)
+    } catch {
+      self.initializedCount = unsafe span.finalize(for: self.memory)
+      throw error
+    }
     // This traps if the closure replaced the span with one over other memory.
     self.initializedCount = unsafe span.finalize(for: self.memory)
     return result
@@ -123,11 +130,18 @@ public struct LeasedBuffer: ~Copyable, @unchecked Sendable {
   ///
   /// - Parameter body: The closure to invoke with the span.
   /// - Returns: Whatever is returned by `body`.
-  public mutating func edit<Return: ~Copyable>(
-    _ body: (inout OutputRawSpan) async -> Return
-  ) async -> Return {
+  /// - Throws: Whatever `body` throws. The bytes that it initialized before stay in the buffer.
+  public mutating func edit<Return: ~Copyable, Failure: Error>(
+    _ body: (inout OutputRawSpan) async throws(Failure) -> Return
+  ) async throws(Failure) -> Return {
     var span = unsafe OutputRawSpan(buffer: self.memory, initializedCount: self.initializedCount)
-    let result = await body(&span)
+    let result: Return
+    do throws(Failure) {
+      result = try await body(&span)
+    } catch {
+      self.initializedCount = unsafe span.finalize(for: self.memory)
+      throw error
+    }
     // This traps if the closure replaced the span with one over other memory.
     self.initializedCount = unsafe span.finalize(for: self.memory)
     return result

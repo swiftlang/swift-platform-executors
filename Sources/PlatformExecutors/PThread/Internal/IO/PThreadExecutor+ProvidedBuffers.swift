@@ -27,6 +27,16 @@ extension PThreadExecutor {
     return self.bufferPools.leaseWriteBuffer(minimumCapacity: capacity)
   }
 
+  /// Lends out an empty buffer of at least the capacity for a socket receive.
+  ///
+  /// Any thread can call this. Off the executor's thread the buffer is new, and the pool adopts it when it's returned.
+  package func acquireReceiveBuffer(minimumCapacity capacity: Int) -> LeasedBuffer {
+    guard self.onExecutor else {
+      return self.receiveBufferAllocator.allocate(minimumCapacity: capacity)
+    }
+    return self.bufferPools.leaseReceiveBuffer(minimumCapacity: capacity)
+  }
+
   package func leaseBuffer(minimumSize: Int) -> LeasedBuffer {
     self.acquireWriteBuffer(minimumCapacity: minimumSize)
   }
@@ -49,6 +59,48 @@ extension PThreadExecutor {
     _ = try await unsafe self.perform(.waitReadable(socket: socket)) { continuation in
       .byteCount(continuation)
     }
+  }
+}
+
+// MARK: - Reading
+
+@available(anyAppleOS 27.0, *)
+extension PThreadExecutor {
+  /// Reads once from a stream socket into a buffer of the executor.
+  ///
+  /// This waits until the socket is readable and reads into a buffer of the pool then, so a read that waits holds no
+  /// buffer. The size of the buffer follows from what the socket received before.
+  ///
+  /// - Parameters:
+  ///   - socket: The file descriptor of the socket.
+  ///   - sizerState: The state of the receive sizer of the socket, which this updates.
+  /// - Returns: The buffer with the bytes that were read, which is empty at the end of the stream.
+  internal func readSocket(
+    _ socket: CInt,
+    sizerState: inout AdaptiveReceiveBufferSizer.State
+  ) async throws(IOError) -> LeasedBuffer {
+    var sizer = self.receiveBufferAllocator.sizeClasses.makeReceiveSizer(state: sizerState)
+    // Wait without a buffer, so that a read that waits holds no memory.
+    try await self.waitUntilReadable(socket)
+    var lease = self.acquireReceiveBuffer(minimumCapacity: sizer.nextSize)
+    do throws(IOError) {
+      _ = try await lease.edit { span async throws(IOError) in try await self.readSocket(socket, into: &span) }
+    } catch {
+      lease.return()
+      throw error
+    }
+    return Self.record(lease, with: &sizer, into: &sizerState)
+  }
+
+  /// Records what a receive got with the sizer of its socket.
+  private static func record(
+    _ lease: consuming LeasedBuffer,
+    with sizer: inout AdaptiveReceiveBufferSizer,
+    into state: inout AdaptiveReceiveBufferSizer.State
+  ) -> LeasedBuffer {
+    sizer.record(receivedCount: lease.count, capacity: lease.capacity)
+    state = sizer.state
+    return lease
   }
 }
 #endif

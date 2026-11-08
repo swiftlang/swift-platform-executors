@@ -83,14 +83,20 @@ extension PThreadExecutor: TCPSocketOperationScheduler {
     connection: borrowing TCPConnection,
     into buffer: inout OutputRawSpan
   ) async throws(IOError) -> Int {
+    try await self.readSocket(connection.fileDescriptor, into: &buffer)
+  }
+
+  /// Reads once from a stream socket into the free capacity of the buffer, and waits until it can.
+  ///
+  /// - Returns: The number of bytes read, which is zero at the end of the stream.
+  internal func readSocket(_ socket: CInt, into buffer: inout OutputRawSpan) async throws(IOError) -> Int {
     // The bytes are read into the free capacity of the buffer, which stays
     // alive while we are suspended since we hold the access to it.
     let freeCapacity = unsafe buffer.withUnsafeMutableBytes { bytes, initializedCount in
       unsafe UnsafeMutableRawBufferPointer(rebasing: bytes[initializedCount...])
     }
 
-    let count = try await unsafe self.perform(.read(socket: connection.fileDescriptor, buffer: freeCapacity)) {
-      continuation in
+    let count = try await unsafe self.perform(.read(socket: socket, buffer: freeCapacity)) { continuation in
       .byteCount(continuation)
     }
 
@@ -111,9 +117,8 @@ extension PThreadExecutor: TCPSocketOperationScheduler {
     return try IOError.checkingWriteProgress(count, bufferCount: bytes.count)
   }
 
-  // TODO: Implement the operations that lease buffers.
-  package func read(connection: borrowing TCPConnection) async throws(IOError) -> LeasedBuffer {
-    fatalError("Leasing buffers is not implemented yet")
+  package func read(connection: inout TCPConnection) async throws(IOError) -> LeasedBuffer {
+    try await self.readSocket(connection.fileDescriptor, sizerState: &connection.receiveSizerState)
   }
 
   package func shutdown(

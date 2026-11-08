@@ -484,10 +484,7 @@ struct TCPSocketTests {
     try await listener.close()
   }
 
-  @Test(
-    .disabled("Leasing buffers is not implemented in the executors yet"),
-    arguments: PThreadIOBackend.tested
-  )
+  @Test(arguments: PThreadIOBackend.tested)
   @available(anyAppleOS 27.0, *)
   func roundTripWithBuffersFromTheExecutor(ioBackend: PThreadIOBackend) async throws {
     try await PThreadExecutor.withExecutor(name: "TCPSocketTest", ioBackend: ioBackend) { executor in
@@ -516,11 +513,7 @@ struct TCPSocketTests {
     }
   }
 
-  @Test(
-    .disabled("Leasing buffers is not implemented in the executors yet"),
-    arguments: PThreadIOBackend.tested,
-    [1, 4]
-  )
+  @Test(arguments: PThreadIOBackend.tested, [1, 4])
   @available(anyAppleOS 27.0, *)
   func roundTripWithBuffersFromTheExecutorOnAPool(ioBackend: PThreadIOBackend, poolSize: Int) async throws {
     try await PThreadTaskExecutor.withExecutor(name: "TCPSocketTest", poolSize: poolSize, ioBackend: ioBackend) {
@@ -548,10 +541,7 @@ struct TCPSocketTests {
     }
   }
 
-  @Test(
-    .disabled("Leasing buffers is not implemented in the executors yet"),
-    arguments: PThreadIOBackend.tested
-  )
+  @Test(arguments: PThreadIOBackend.tested)
   @available(anyAppleOS 27.0, *)
   func theSpansOfALeaseCoverItsBytes(ioBackend: PThreadIOBackend) async throws {
     try await PThreadExecutor.withExecutor(name: "TCPSocketTest", ioBackend: ioBackend) { executor in
@@ -576,10 +566,7 @@ struct TCPSocketTests {
     }
   }
 
-  @Test(
-    .disabled("Leasing buffers is not implemented in the executors yet"),
-    arguments: PThreadIOBackend.tested
-  )
+  @Test(arguments: PThreadIOBackend.tested)
   @available(anyAppleOS 27.0, *)
   func aSchedulerWithoutProvidedBuffersFallsBackToTemporaryBuffers(ioBackend: PThreadIOBackend) async throws {
     try await PThreadExecutor.withExecutor(name: "TCPSocketTest", ioBackend: ioBackend) { executor in
@@ -728,6 +715,214 @@ struct TCPSocketTests {
         try await client.close()
       }
     }
+  }
+
+  @Test(arguments: PThreadIOBackend.tested)
+  @available(anyAppleOS 27.0, *)
+  func readsThatFillTheirBufferGetLargerBuffers(ioBackend: PThreadIOBackend) async throws {
+    var ioBackend = ioBackend
+    let receive = PThreadIOBackend.ProvidedBuffers.Pool(
+      minimumBufferSize: 64,
+      maximumBufferSize: 256,
+      retainedByteCount: 4096
+    )
+    ioBackend.providedBuffers = .init(receive: receive, write: receive, file: receive)
+    try await PThreadExecutor.withExecutor(name: "TCPSocketTest", ioBackend: ioBackend) { executor in
+      try await withOperationScheduler(executor) {
+        try await Self.withConnectedPair { client, server in
+          // All bytes are there before the first read, so every read fills its buffer.
+          try await client.writeAll(Array(repeating: 1, count: 1024))
+          var capacities = [Int]()
+          for _ in 0..<4 {
+            let lease = try await server.read()
+            capacities.append(lease.capacity)
+            lease.return()
+          }
+          // The connection keeps the state of its sizer from one read to the next.
+          #expect(capacities == [64, 128, 256, 256])
+        }
+      }
+    }
+  }
+
+  @Test(arguments: PThreadIOBackend.tested)
+  @available(anyAppleOS 27.0, *)
+  func readsRecycleTheirBuffers(ioBackend: PThreadIOBackend) async throws {
+    try await PThreadExecutor.withExecutor(name: "TCPSocketTest", ioBackend: Self.small(ioBackend)) { executor in
+      // The reads run on the executor's thread, which is the only one that leases from the pool.
+      try await withTaskExecutorPreference(executor) {
+        try await withOperationScheduler(executor) {
+          try await Self.withConnectedPair { client, server in
+            for round in 0..<64 {
+              let message = Array("message \(round)".utf8)
+              try await client.write(minimumSize: message.count) { span in span.append(bytes: message) }
+              #expect(try await server.readBytes() == message)
+            }
+            // Reads at the end of the stream get a buffer too, and give it back.
+            try await client.shutdown(.write)
+            for _ in 0..<16 {
+              let count = try await server.read { span in span.byteCount }
+              #expect(count == 0)
+            }
+          }
+        }
+        // A pool that didn't reuse the buffer would keep a second one.
+        #expect(executor.freeBufferCounts().receive == 1)
+      }
+    }
+  }
+
+  @Test(arguments: PThreadIOBackend.tested)
+  @available(anyAppleOS 27.0, *)
+  func idleReadsHoldNoBuffers(ioBackend: PThreadIOBackend) async throws {
+    let readers = 16
+    try await PThreadExecutor.withExecutor(name: "TCPSocketTest", ioBackend: Self.small(ioBackend)) { executor in
+      try await withTaskExecutorPreference(executor) {
+        try await withOperationScheduler(executor) {
+          let listener = try await TCPListener.bind(to: Self.loopback)
+          let address = try listener.localAddress
+
+          try await withThrowingTaskGroup(of: Int.self) { group in
+            var clients = UniqueArray<TCPConnection>()
+            for index in 0..<readers {
+              clients.append(try await TCPConnection.connect(to: address))
+              var serverBox: TCPConnection? = try await listener.accept()
+              group.addTask {
+                var server = serverBox.take()!
+                let received = try await server.readBytes()
+                try await server.close()
+                return received.count + index
+              }
+            }
+
+            // Let every reader suspend.
+            try await Task.sleep(for: .milliseconds(50))
+
+            // Serving the readers one at a time needs one buffer, since none of the waiting readers holds one.
+            var total = 0
+            for index in 0..<clients.count {
+              try await clients[index].write(minimumSize: 3) { span in span.append(bytes: [1, 2, 3]) }
+              total += try await group.next()!
+            }
+            #expect(total == readers * 3 + readers * (readers - 1) / 2)
+
+            while !clients.isEmpty {
+              try await clients.removeLast().close()
+            }
+          }
+          try await listener.close()
+        }
+        // A pool that didn't reuse the buffer would keep a second one.
+        #expect(executor.freeBufferCounts().receive == 1)
+      }
+    }
+  }
+
+  @Test(arguments: PThreadIOBackend.tested)
+  @available(anyAppleOS 27.0, *)
+  func moreReadersWithDataThanRetainedBuffersAllRead(ioBackend: PThreadIOBackend) async throws {
+    let connections = 8
+    try await PThreadExecutor.withExecutor(
+      name: "TCPSocketTest",
+      ioBackend: Self.small(ioBackend, retainedBufferCount: 2)
+    ) { executor in
+      try await withOperationScheduler(executor) {
+        for round in 0..<4 {
+          let listener = try await TCPListener.bind(to: Self.loopback)
+          let address = try listener.localAddress
+
+          try await withThrowingTaskGroup(of: [UInt8].self) { group in
+            var clients = UniqueArray<TCPConnection>()
+            for _ in 0..<connections {
+              clients.append(try await TCPConnection.connect(to: address))
+              var serverBox: TCPConnection? = try await listener.accept()
+              group.addTask {
+                var server = serverBox.take()!
+                let received = try await server.readBytes()
+                try await server.close()
+                return received
+              }
+            }
+            // The data of all of them arrives at once.
+            for index in 0..<clients.count {
+              let message = Array("round \(round) connection \(index)".utf8)
+              try await clients[index].write(minimumSize: message.count) { span in span.append(bytes: message) }
+            }
+
+            var received = Set<[UInt8]>()
+            for try await bytes in group {
+              received.insert(bytes)
+            }
+            #expect(received == Set((0..<connections).map { Array("round \(round) connection \($0)".utf8) }))
+            while !clients.isEmpty {
+              try await clients.removeLast().close()
+            }
+          }
+          try await listener.close()
+        }
+      }
+    }
+  }
+
+  @Test(arguments: PThreadIOBackend.tested)
+  @available(anyAppleOS 27.0, *)
+  func cancellingAPendingLeasedReadKeepsTheConnection(ioBackend: PThreadIOBackend) async throws {
+    try await PThreadExecutor.withExecutor(name: "TCPSocketTest", ioBackend: Self.small(ioBackend)) { executor in
+      try await withOperationScheduler(executor) {
+        let (ready, readyContinuation) = AsyncStream.makeStream(of: Void.self)
+        let (cancelled, cancelledContinuation) = AsyncStream.makeStream(of: Void.self)
+
+        try await withThrowingTaskGroup { group in
+          let listener = try await TCPListener.bind(to: Self.loopback)
+          var sender = try await TCPConnection.connect(to: listener.localAddress)
+          var serverBox: TCPConnection? = try await listener.accept()
+          try await listener.close()
+          group.addTask {
+            var receiver = serverBox.take()!
+            readyContinuation.yield()
+            let error = await #expect(throws: IOError.self) {
+              _ = try await receiver.readBytes()
+            }
+            #expect(error?.code == .cancelled)
+            cancelledContinuation.yield()
+
+            let bytes = try await withTaskCancellationShield { () async throws(IOError) in
+              try await receiver.readBytes()
+            }
+            #expect(bytes == Array("after".utf8))
+            try await receiver.close()
+          }
+
+          for await _ in ready { break }
+          try await Task.sleep(for: .milliseconds(20))
+          group.cancelAll()
+          for await _ in cancelled { break }
+          try await sender.write(minimumSize: 5) { span in span.append(bytes: Array("after".utf8)) }
+          try await group.waitForAll()
+          try await sender.close()
+        }
+      }
+    }
+  }
+
+  @Test(arguments: PThreadIOBackend.tested)
+  @available(anyAppleOS 27.0, *)
+  func aLeaseCanBeReturnedAfterItsExecutorShutDown(ioBackend: PThreadIOBackend) async throws {
+    // Holds the lease past the end of the executor that lent it.
+    var lease: LeasedBuffer? = nil
+    try await PThreadExecutor.withExecutor(name: "TCPSocketTest", ioBackend: ioBackend) { executor in
+      try await withTaskExecutorPreference(executor) {
+        try await withOperationScheduler(executor) {
+          try await Self.withConnectedPair { client, server in
+            try await client.write(minimumSize: 3) { span in span.append(bytes: [1, 2, 3]) }
+            lease = try await server.read()
+          }
+        }
+      }
+    }
+    var buffer = lease.take()!
+    #expect(buffer.edit { span in span.bytesArray() } == [1, 2, 3])
+    buffer.return()
   }
 
   /// A configuration with small buffers of one size, of which the pools keep few.
@@ -905,8 +1100,8 @@ private final class ForwardingTCPScheduler: TCPSocketOperationScheduler {
     self.executor.leaseBuffer(minimumSize: minimumSize)
   }
 
-  func read(connection: borrowing TCPConnection) async throws(IOError) -> LeasedBuffer {
-    try await self.executor.read(connection: connection)
+  func read(connection: inout TCPConnection) async throws(IOError) -> LeasedBuffer {
+    try await self.executor.read(connection: &connection)
   }
 
   func shutdown(connection: borrowing TCPConnection, direction: SocketShutdownDirection) async throws(IOError) {
