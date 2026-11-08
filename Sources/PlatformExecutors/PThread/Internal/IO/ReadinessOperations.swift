@@ -213,6 +213,10 @@ struct ReadinessOperations: ~Copyable {
       // close is never performed here.
       return nil
 
+    case .waitReadable:
+      // The operation only reports that the socket is readable, so it always has to wait for that.
+      return nil
+
     case .openFile, .readFile, .writeFile:
       Self.unsupportedFileOperation()
     }
@@ -228,6 +232,10 @@ struct ReadinessOperations: ~Copyable {
   /// This differs from ``attempt(_:)`` in just one place: a connect was already started by the attempt,
   /// so its result is read from the socket rather than by connecting again.
   private static func perform(_ operation: IOOperation) -> Result<Int, IOError>? {
+    if case .waitReadable = unsafe operation {
+      // Being ready is all that this waits for.
+      return .success(0)
+    }
     guard case .connect(let socket, _, _) = unsafe operation else {
       return unsafe Self.attempt(operation)
     }
@@ -248,7 +256,7 @@ struct ReadinessOperations: ~Copyable {
     switch unsafe operation {
     case .connect, .write, .sendMessage:
       return .write
-    case .accept, .read, .receiveMessage:
+    case .accept, .read, .receiveMessage, .waitReadable:
       return .read
     case .shutdown, .close:
       // Neither waits for readiness.
@@ -292,7 +300,7 @@ struct ReadinessOperations: ~Copyable {
       }
       return nil
 
-    case .connect, .accept, .read, .write, .sendMessage, .receiveMessage:
+    case .connect, .accept, .read, .write, .sendMessage, .receiveMessage, .waitReadable:
       break
 
     case .openFile, .readFile, .writeFile:

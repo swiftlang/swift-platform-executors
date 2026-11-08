@@ -43,6 +43,13 @@ extension PThreadExecutor {
       self.bufferPools.file.freeBufferCount
     )
   }
+
+  /// Waits until the kernel has data to read from the socket, without reading it.
+  internal func waitUntilReadable(_ socket: CInt) async throws(IOError) {
+    _ = try await unsafe self.perform(.waitReadable(socket: socket)) { continuation in
+      .byteCount(continuation)
+    }
+  }
 }
 #endif
 #endif

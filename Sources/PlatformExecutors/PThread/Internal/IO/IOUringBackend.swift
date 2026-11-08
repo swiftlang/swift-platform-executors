@@ -165,6 +165,8 @@ struct IOUringBackend: ~Copyable {
         at: UInt64(offset),
         context: context
       )
+    case .waitReadable(let socket):
+      return .pollAdd(FileDescriptor(rawValue: socket), events: .readable, context: context)
     }
   }
 
