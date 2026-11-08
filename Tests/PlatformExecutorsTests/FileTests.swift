@@ -382,7 +382,8 @@ struct FileTests {
   func readAndWriteWithBuffersFromTheExecutor(ioBackend: PThreadIOBackend) async throws {
     try await Self.withTemporaryFile(ioBackend: ioBackend) { path in
       let writable = try await File.Writable.open(path: path, options: .newFile(replaceExisting: true))
-      try await writable.write(at: 0) { span in span.append(bytes: Array("readable and writable".utf8)) }
+      let contents = Array("readable and writable".utf8)
+      try await writable.write(at: 0, minimumSize: contents.count) { span in span.append(bytes: contents) }
       try await writable.close()
 
       let readable = try await File.Readable.open(path: path)

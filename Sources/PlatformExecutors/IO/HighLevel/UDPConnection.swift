@@ -103,12 +103,15 @@ public struct UDPConnection: ~Copyable, Sendable {
 
   /// Sends the datagram that the given closure produces to the peer, using a buffer that the platform provides.
   ///
-  /// - Parameter body: The closure to invoke with the buffer to fill.
+  /// - Parameters:
+  ///   - minimumSize: The number of bytes that the buffer holds at least.
+  ///   - body: The closure to invoke with the buffer to fill.
   /// - Returns: Whatever is returned by `body`.
   public mutating func write<Return: ~Copyable>(
+    minimumSize: Int,
     _ body: (inout OutputRawSpan) -> Return
   ) async throws(IOError) -> Return {
-    try await UDPCore.write(socket: self.core.socket, on: self.core.scheduler, body)
+    try await UDPCore.write(socket: self.core.socket, on: self.core.scheduler, minimumSize: minimumSize, body)
   }
 
   /// Closes the connection.
@@ -180,12 +183,15 @@ extension UDPConnection {
     /// Sends the datagram that the given closure produces to the peer, using a buffer that the platform
     /// provides.
     ///
-    /// - Parameter body: The closure to invoke with the buffer to fill.
+    /// - Parameters:
+    ///   - minimumSize: The number of bytes that the buffer holds at least.
+    ///   - body: The closure to invoke with the buffer to fill.
     /// - Returns: Whatever is returned by `body`.
     public mutating func write<Return: ~Copyable>(
+      minimumSize: Int,
       _ body: (inout OutputRawSpan) -> Return
     ) async throws(IOError) -> Return {
-      try await UDPCore.write(socket: self.socket, on: self.scheduler, body)
+      try await UDPCore.write(socket: self.socket, on: self.scheduler, minimumSize: minimumSize, body)
     }
   }
 

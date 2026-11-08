@@ -100,13 +100,15 @@ public struct File: ~Copyable, Sendable {
   ///
   /// - Parameters:
   ///   - offset: The offset in the file to write to.
+  ///   - minimumSize: The number of bytes that the buffer holds at least.
   ///   - body: The closure to invoke with the buffer to fill.
   /// - Returns: Whatever is returned by `body`.
   public borrowing func write<Return: ~Copyable>(
     at offset: Int64,
+    minimumSize: Int,
     _ body: (inout OutputRawSpan) -> Return
   ) async throws(IOError) -> Return {
-    try await self.core.write(at: offset, body)
+    try await self.core.write(at: offset, minimumSize: minimumSize, body)
   }
 
   /// Closes the file.
@@ -374,13 +376,15 @@ extension File {
     ///
     /// - Parameters:
     ///   - offset: The offset in the file to write to.
+    ///   - minimumSize: The number of bytes that the buffer holds at least.
     ///   - body: The closure to invoke with the buffer to fill.
     /// - Returns: Whatever is returned by `body`.
     public borrowing func write<Return: ~Copyable>(
       at offset: Int64,
+      minimumSize: Int,
       _ body: (inout OutputRawSpan) -> Return
     ) async throws(IOError) -> Return {
-      try await self.core.write(at: offset, body)
+      try await self.core.write(at: offset, minimumSize: minimumSize, body)
     }
 
     /// Closes the file.
@@ -472,18 +476,20 @@ struct FileCore: ~Copyable, Sendable {
 
   borrowing func write<Return: ~Copyable>(
     at offset: Int64,
+    minimumSize: Int,
     _ body: (inout OutputRawSpan) -> Return
   ) async throws(IOError) -> Return {
-    try await Self.write(at: offset, file: self.file, on: self.scheduler, body)
+    try await Self.write(at: offset, file: self.file, on: self.scheduler, minimumSize: minimumSize, body)
   }
 
   private static func write<Scheduler: FileOperationScheduler, Return: ~Copyable>(
     at offset: Int64,
     file: (any Sendable)?,
     on scheduler: Scheduler,
+    minimumSize: Int,
     _ body: (inout OutputRawSpan) -> Return
   ) async throws(IOError) -> Return {
-    try await scheduler.write(file: Self.file(file, of: scheduler), at: offset, body: body)
+    try await scheduler.write(file: Self.file(file, of: scheduler), at: offset, minimumSize: minimumSize, body: body)
   }
 
   borrowing func write(from buffer: RawSpan, at offset: Int64) async throws(IOError) {

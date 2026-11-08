@@ -106,15 +106,17 @@ extension FileOperationScheduler {
   /// - Parameters:
   ///   - file: The file to write to.
   ///   - offset: The offset in the file to write to.
+  ///   - minimumSize: The number of bytes that the buffer holds at least.
   ///   - body: The closure to invoke with the empty span of a buffer to fill.
   /// - Returns: Whatever is returned by `body`.
   // TODO: This closure should become throwing by adopting EitherError
   public func write<Return: ~Copyable>(
     file: borrowing FileHandle,
     at offset: Int64,
+    minimumSize: Int,
     body: (inout OutputRawSpan) async -> Return
   ) async throws(IOError) -> Return {
-    var buffer = self.leaseBuffer()
+    var buffer = self.leaseBuffer(minimumSize: minimumSize)
     let result = await buffer.edit(body)
     do throws(IOError) {
       var written = 0

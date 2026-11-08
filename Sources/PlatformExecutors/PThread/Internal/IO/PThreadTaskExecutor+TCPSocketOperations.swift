@@ -47,7 +47,7 @@ extension PThreadTaskExecutor: TCPSocketOperationScheduler {
   }
 
   // TODO: Implement the operations that lease buffers.
-  public func leaseBuffer() -> LeasedBuffer {
+  public func leaseBuffer(minimumSize: Int) -> LeasedBuffer {
     fatalError("Leasing buffers is not implemented yet")
   }
 
