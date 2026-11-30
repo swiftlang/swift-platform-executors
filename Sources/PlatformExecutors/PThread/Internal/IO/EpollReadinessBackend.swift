@@ -23,7 +23,9 @@
 //
 //===----------------------------------------------------------------------===//
 
+#if ExperimentalIO
 import _PlatformExecutorsCore
+#endif
 
 #if canImport(Glibc) || canImport(Musl) || canImport(Android)
 #if canImport(Glibc)

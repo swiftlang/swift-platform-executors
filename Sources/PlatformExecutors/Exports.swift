@@ -10,4 +10,6 @@
 //
 //===----------------------------------------------------------------------===//
 
+#if ExperimentalIO
 @_exported public import _PlatformExecutorsCore
+#endif

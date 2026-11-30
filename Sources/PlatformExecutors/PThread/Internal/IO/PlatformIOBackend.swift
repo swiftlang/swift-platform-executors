@@ -11,7 +11,9 @@
 //===----------------------------------------------------------------------===//
 
 #if os(Linux) || os(Android) || os(FreeBSD) || canImport(Darwin) || os(WASI)
+#if ExperimentalIO
 import _PlatformExecutorsCore
+#endif
 
 #if !canImport(Darwin) && !canImport(Glibc) && !canImport(Musl) && !canImport(Android) && !os(WASI)
 #error("Unsupported platform")

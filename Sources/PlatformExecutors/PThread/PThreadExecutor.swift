@@ -25,8 +25,8 @@
 
 #if os(Linux) || os(Android) || os(FreeBSD) || canImport(Darwin) || os(WASI)
 @_spi(ExperimentalScheduling) @_spi(ConcurrencyExecutors) @_spi(ExperimentalCustomExecutors) import _Concurrency
-import _PlatformExecutorsCore
 #if ExperimentalIO
+import _PlatformExecutorsCore
 @_spi(SplitContinuation) import _Concurrency
 #endif
 internal import Synchronization

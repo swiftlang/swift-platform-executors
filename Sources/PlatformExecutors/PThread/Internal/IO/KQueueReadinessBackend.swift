@@ -25,7 +25,9 @@
 
 #if canImport(Darwin)
 
+#if ExperimentalIO
 import _PlatformExecutorsCore
+#endif
 import Darwin
 #if canImport(BasicContainers)
 internal import BasicContainers

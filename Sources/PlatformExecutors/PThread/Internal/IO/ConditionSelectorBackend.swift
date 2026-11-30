@@ -12,7 +12,9 @@
 
 #if os(WASI)
 
+#if ExperimentalIO
 import _PlatformExecutorsCore
+#endif
 import CPlatformExecutors
 import WASILibc
 import wasi_pthread
