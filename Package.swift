@@ -93,7 +93,9 @@ let package = Package(
     .target(
       name: "PlatformExecutors",
       dependencies: [
-        .target(name: "_PlatformExecutorsCore"),
+        // `_PlatformExecutorsCore` only has the I/O interfaces. The Swift toolchain doesn't build it
+        // without the experimental I/O either.
+        .target(name: "_PlatformExecutorsCore", condition: .when(traits: ["ExperimentalIO"])),
         .target(name: "CPlatformExecutors"),
         .product(name: "BasicContainers", package: "swift-collections"),
         .product(
