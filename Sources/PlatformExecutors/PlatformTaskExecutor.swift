@@ -12,12 +12,13 @@
 
 @_spi(ExperimentalScheduling) @_spi(ConcurrencyExecutors) @_spi(ExperimentalCustomExecutors) import _Concurrency
 
+#if !os(WASI) || _runtime(_multithreaded)
 /// A platform-native task executor.
 @available(macOS 9999, iOS 9999, watchOS 9999, tvOS 9999, visionOS 9999, *)
 public final class PlatformTaskExecutor: TaskExecutor {
   #if os(Linux) || os(Android) || os(FreeBSD) || os(WASI)
   typealias Executor = PThreadTaskExecutor
-  #elseif canImport(Darwin)
+  #elseif canImport(Darwin) || os(OpenBSD)
   typealias Executor = DispatchTaskExecutor
   #elseif os(Windows)
   typealias Executor = Win32ThreadPoolExecutor
@@ -31,3 +32,4 @@ public final class PlatformTaskExecutor: TaskExecutor {
     unsafe self.executor.enqueue(job)
   }
 }
+#endif

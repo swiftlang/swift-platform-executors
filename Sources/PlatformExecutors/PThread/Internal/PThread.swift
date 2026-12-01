@@ -23,7 +23,7 @@
 //
 //===----------------------------------------------------------------------===//
 
-#if os(Linux) || os(Android) || os(FreeBSD) || canImport(Darwin) || os(WASI)
+#if os(Linux) || os(Android) || os(FreeBSD) || canImport(Darwin) || (os(WASI) && _runtime(_multithreaded))
 
 #if os(WASI)
 import CPlatformExecutors

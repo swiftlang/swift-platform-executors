@@ -88,6 +88,8 @@ let benchmarks: @Sendable () -> Void = {
     await runSpawningTasks(tasks: 100_000, benchmark: benchmark)
   }
 
+  registerExecutorBenchmarks(metrics: defaultMetrics)
+
   ioBenchmark(
     "TCPPingPong",
     configuration: .init(

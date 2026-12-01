@@ -48,9 +48,11 @@ typealias DefaultExecutorFactory
 either at top level, or in your `@main`, and you'll automatically pick
 up the relevant executors.
 
-Be aware that currently, if you take advantage of this option, the
-Dispatch main queue will not be processed, so anything that relies
-explicitly on `Dispatch.main` will not work.
+On Apple platforms the factory uses the Dispatch main queue or the main
+run loop of CoreFoundation. On the other platforms,
+if you take advantage of this option, the Dispatch main queue will not be
+processed, so anything that relies explicitly on `Dispatch.main` will not
+work.
 
 Alternatively, you can reach into the ``PlatformExecutorFactory`` type
 and get it to construct executors as required.
@@ -64,3 +66,9 @@ Alternatively, you can use the following platform specific executors:
 * ``PThreadMainExecutor``
 * ``PThreadExecutor``
 * ``PThreadPoolExecutor``
+
+## Topics
+
+### Coverage of the runtime
+
+- <doc:RuntimeExecutors>

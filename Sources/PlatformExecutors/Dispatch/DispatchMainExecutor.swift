@@ -10,9 +10,10 @@
 //
 //===----------------------------------------------------------------------===//
 
-#if canImport(Darwin)
+#if canImport(Darwin) || ((os(Linux) || os(Android) || os(FreeBSD) || os(OpenBSD) || os(Windows)) && canImport(Dispatch))
 
 @_spi(ExperimentalScheduling) @_spi(ConcurrencyExecutors) @_spi(ExperimentalCustomExecutors) import _Concurrency
+import Dispatch
 
 @available(macOS 9999, iOS 9999, watchOS 9999, tvOS 9999, visionOS 9999, *)
 package class DispatchMainExecutor: MainExecutor, @unchecked Sendable {
@@ -34,14 +35,28 @@ package class DispatchMainExecutor: MainExecutor, @unchecked Sendable {
   }
 
   package func enqueue(_ job: consuming ExecutorJob) {
-    unsafe _dispatchEnqueueMain(
-      _Concurrency.UnownedJob(job),
-      serialExecutor: self.asUnownedSerialExecutor()
-    )
+    _dispatchEnqueueMain(_Concurrency.UnownedJob(job))
   }
 
   package func checkIsolated() {
     _dispatchAssertMainQueue()
+  }
+}
+
+@available(macOS 9999, iOS 9999, watchOS 9999, tvOS 9999, visionOS 9999, *)
+extension DispatchMainExecutor: SchedulingExecutor {
+  package var asSchedulingExecutor: (any SchedulingExecutor)? {
+    return self
+  }
+
+  /// Runs the job on the main queue at the instant.
+  package func enqueue<C: Clock>(
+    _ job: consuming ExecutorJob,
+    at instant: C.Instant,
+    tolerance: C.Duration?,
+    clock: C
+  ) {
+    _dispatchEnqueue(UnownedJob(job), at: instant, tolerance: tolerance, clock: clock, target: .main)
   }
 }
 

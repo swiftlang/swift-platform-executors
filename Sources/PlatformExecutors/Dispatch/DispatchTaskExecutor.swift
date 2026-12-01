@@ -10,7 +10,7 @@
 //
 //===----------------------------------------------------------------------===//
 
-#if canImport(Darwin)
+#if canImport(Darwin) || ((os(Linux) || os(Android) || os(FreeBSD) || os(OpenBSD) || os(Windows)) && canImport(Dispatch))
 @_spi(ExperimentalScheduling) @_spi(ConcurrencyExecutors) @_spi(ExperimentalCustomExecutors) import _Concurrency
 import Dispatch
 
@@ -19,20 +19,18 @@ import Dispatch
 @available(macOS 9999, iOS 9999, watchOS 9999, tvOS 9999, visionOS 9999, *)
 @safe
 package final class DispatchTaskExecutor: TaskExecutor, @unchecked Sendable {
-  private let queue: DispatchQueue
+  private let queue: OwnedDispatchQueue
   private let taskExecutor: UnownedTaskExecutor
 
   package init(name: String, taskExecutor: UnownedTaskExecutor) {
     // There is no way to set the pool width of a dispatch queue
-    self.queue = DispatchQueue(label: name, attributes: .concurrent)
+    self.queue = OwnedDispatchQueue(label: name, concurrent: true)
     unsafe self.taskExecutor = unsafe taskExecutor
   }
 
+  /// Passes the job to `dispatch_async_f`. The job runs on the task executor of the initializer.
   package func enqueue(_ job: consuming ExecutorJob) {
-    let job = UnownedJob(job)
-    self.queue.async {
-      unsafe job.runSynchronously(on: self.taskExecutor)
-    }
+    unsafe _dispatchEnqueue(UnownedJob(job), on: self.queue.queue, runningOn: self.taskExecutor)
   }
 }
 
