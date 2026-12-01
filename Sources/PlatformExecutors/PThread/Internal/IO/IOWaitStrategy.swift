@@ -25,7 +25,7 @@
 
 /// How long an I/O mechanism waits for work to become available.
 @available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, visionOS 2.0, *)
-enum IOWaitStrategy {
+package enum IOWaitStrategy {
   /// Block until there is some I/O ready to be processed or the mechanism is explicitly woken up.
   case block
 

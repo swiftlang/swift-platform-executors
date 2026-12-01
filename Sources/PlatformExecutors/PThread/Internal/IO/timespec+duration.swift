@@ -15,7 +15,7 @@ import CPlatformExecutors
 
 @available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
 extension timespec {
-  init(duration: Duration) {
+  package init(duration: Duration) {
     let nsecPerSec: Int64 = 1_000_000_000
     let attosecondsPerNanosecond: Int64 = 1_000_000_000
 

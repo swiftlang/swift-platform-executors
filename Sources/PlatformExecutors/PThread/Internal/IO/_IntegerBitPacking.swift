@@ -23,12 +23,11 @@
 //
 //===----------------------------------------------------------------------===//
 
-@usableFromInline
-enum _IntegerBitPacking {}
+package enum _IntegerBitPacking {}
 
 extension _IntegerBitPacking {
   @inlinable
-  static func packUU<
+  package static func packUU<
     Left: FixedWidthInteger & UnsignedInteger,
     Right: FixedWidthInteger & UnsignedInteger,
     Result: FixedWidthInteger & UnsignedInteger
@@ -47,7 +46,7 @@ extension _IntegerBitPacking {
   }
 
   @inlinable
-  static func unpackUU<
+  package static func unpackUU<
     Input: FixedWidthInteger & UnsignedInteger,
     Left: FixedWidthInteger & UnsignedInteger,
     Right: FixedWidthInteger & UnsignedInteger
@@ -68,12 +67,11 @@ extension _IntegerBitPacking {
   }
 }
 
-@usableFromInline
-enum IntegerBitPacking {}
+package enum IntegerBitPacking {}
 
 extension IntegerBitPacking {
   @inlinable
-  static func packUInt32UInt16UInt8(_ left: UInt32, _ middle: UInt16, _ right: UInt8) -> UInt64 {
+  package static func packUInt32UInt16UInt8(_ left: UInt32, _ middle: UInt16, _ right: UInt8) -> UInt64 {
     _IntegerBitPacking.packUU(
       _IntegerBitPacking.packUU(right, middle, type: UInt32.self),
       left
@@ -81,61 +79,61 @@ extension IntegerBitPacking {
   }
 
   @inlinable
-  static func unpackUInt32UInt16UInt8(_ value: UInt64) -> (UInt32, UInt16, UInt8) {
+  package static func unpackUInt32UInt16UInt8(_ value: UInt64) -> (UInt32, UInt16, UInt8) {
     let leftRight = _IntegerBitPacking.unpackUU(value, leftType: UInt32.self, rightType: UInt32.self)
     let left = _IntegerBitPacking.unpackUU(leftRight.0, leftType: UInt8.self, rightType: UInt16.self)
     return (leftRight.1, left.1, left.0)
   }
 
   @inlinable
-  static func packUInt8UInt8(_ left: UInt8, _ right: UInt8) -> UInt16 {
+  package static func packUInt8UInt8(_ left: UInt8, _ right: UInt8) -> UInt16 {
     _IntegerBitPacking.packUU(left, right)
   }
 
   @inlinable
-  static func unpackUInt8UInt8(_ value: UInt16) -> (UInt8, UInt8) {
+  package static func unpackUInt8UInt8(_ value: UInt16) -> (UInt8, UInt8) {
     _IntegerBitPacking.unpackUU(value)
   }
 
   @inlinable
-  static func packUInt16UInt8(_ left: UInt16, _ right: UInt8) -> UInt32 {
+  package static func packUInt16UInt8(_ left: UInt16, _ right: UInt8) -> UInt32 {
     _IntegerBitPacking.packUU(left, right)
   }
 
   @inlinable
-  static func unpackUInt16UInt8(_ value: UInt32) -> (UInt16, UInt8) {
+  package static func unpackUInt16UInt8(_ value: UInt32) -> (UInt16, UInt8) {
     _IntegerBitPacking.unpackUU(value)
   }
 
   @inlinable
-  static func packUInt32CInt(_ left: UInt32, _ right: CInt) -> UInt64 {
+  package static func packUInt32CInt(_ left: UInt32, _ right: CInt) -> UInt64 {
     _IntegerBitPacking.packUU(left, UInt32(truncatingIfNeeded: right))
   }
 
   @inlinable
-  static func unpackUInt32CInt(_ value: UInt64) -> (UInt32, CInt) {
+  package static func unpackUInt32CInt(_ value: UInt64) -> (UInt32, CInt) {
     let unpacked = _IntegerBitPacking.unpackUU(value, leftType: UInt32.self, rightType: UInt32.self)
     return (unpacked.0, CInt(truncatingIfNeeded: unpacked.1))
   }
 
   @inlinable
-  static func packUInt32UInt32(_ left: UInt32, _ right: UInt32) -> UInt64 {
+  package static func packUInt32UInt32(_ left: UInt32, _ right: UInt32) -> UInt64 {
     _IntegerBitPacking.packUU(left, right)
   }
 
   @inlinable
-  static func unpackUInt32UInt32(_ value: UInt64) -> (UInt32, UInt32) {
+  package static func unpackUInt32UInt32(_ value: UInt64) -> (UInt32, UInt32) {
     let unpacked = _IntegerBitPacking.unpackUU(value, leftType: UInt32.self, rightType: UInt32.self)
     return (unpacked.0, unpacked.1)
   }
 
   @inlinable
-  static func packUInt16UInt16(_ left: UInt16, _ right: UInt16) -> UInt32 {
+  package static func packUInt16UInt16(_ left: UInt16, _ right: UInt16) -> UInt32 {
     _IntegerBitPacking.packUU(left, right)
   }
 
   @inlinable
-  static func unpackUInt16UInt16(_ value: UInt32) -> (UInt16, UInt16) {
+  package static func unpackUInt16UInt16(_ value: UInt32) -> (UInt16, UInt16) {
     let unpacked = _IntegerBitPacking.unpackUU(value, leftType: UInt16.self, rightType: UInt16.self)
     return (unpacked.0, unpacked.1)
   }

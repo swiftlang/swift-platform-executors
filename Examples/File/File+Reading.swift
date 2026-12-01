@@ -11,11 +11,12 @@
 //===----------------------------------------------------------------------===//
 
 #if ExperimentalIO && (os(Linux) || os(FreeBSD) || canImport(Darwin))
+import AsyncIO
 @_spi(ExperimentalScheduling) @_spi(ConcurrencyExecutors) @_spi(ExperimentalCustomExecutors) import PlatformExecutors
 import BasicContainers
 
 // TODO: Replace with AsyncStreaming interfaces
-@available(SwiftStdlib 6.5, *)
+@available(anyAppleOS 27.0, *)
 extension File {
   /// Reads at most `length` bytes from the given offset.
   borrowing func read(length: Int, at offset: Int64) async throws(IOError) -> [UInt8] {
@@ -42,7 +43,7 @@ extension File {
   }
 }
 
-@available(SwiftStdlib 6.5, *)
+@available(anyAppleOS 27.0, *)
 extension File.Readable {
   /// Reads at most `length` bytes from the given offset.
   borrowing func read(length: Int, at offset: Int64) async throws(IOError) -> [UInt8] {

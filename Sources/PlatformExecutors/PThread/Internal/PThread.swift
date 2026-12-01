@@ -283,7 +283,7 @@ enum PThread {
     #endif
   }
 
-  #if ExperimentalIO && !os(WASI)
+  #if !os(WASI)
   /// The key of the thread specific value that holds the executor which runs on a thread.
   private static let executorKey: pthread_key_t = {
     var key = pthread_key_t()

@@ -28,7 +28,7 @@
 import CPlatformExecutors
 #endif
 
-struct Thread: ~Copyable, @unchecked Sendable {
+package struct Thread: ~Copyable, @unchecked Sendable {
   internal typealias ThreadBoxValue = (body: () -> Void, name: String?)
   internal typealias ThreadBox = Box<ThreadBoxValue>
 
@@ -66,7 +66,7 @@ struct Thread: ~Copyable, @unchecked Sendable {
   ///     - stackSize: The stack size in bytes of the `Thread` or `nil` to use the platform default.
   ///     - body: The function to execute within the spawned `Thread`.
   /// - returns: The spawned `Thread` instance.
-  static func spawnAndRun(
+  package static func spawnAndRun(
     name: String? = nil,
     stackSize: Int? = nil,
     body: @escaping () -> Void
@@ -85,7 +85,7 @@ struct Thread: ~Copyable, @unchecked Sendable {
   }
 
   /// Returns the current running `Thread`.
-  static var current: Thread {
+  package static var current: Thread {
     let handle = PThread.currentThread
     return Thread(handle: handle, desiredName: nil, mustBeJoined: false)
   }
@@ -108,7 +108,7 @@ struct Thread: ~Copyable, @unchecked Sendable {
   /// It is safe to call this method multiple times - subsequent calls will be ignored.
   ///
   /// - Important: This method must be called to properly clean up thread resources.
-  consuming func join() {
+  package consuming func join() {
     guard let handle = self.handle.take() else {
       fatalError("PThread handle was already joined")
     }
@@ -126,7 +126,7 @@ struct Thread: ~Copyable, @unchecked Sendable {
 }
 
 extension Thread {
-  var description: String {
+  package var description: String {
     let desiredName = self.desiredName
     let actualName = self.currentName
 

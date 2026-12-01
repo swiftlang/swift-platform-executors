@@ -31,13 +31,13 @@ import Musl
 #else
 import Android
 #endif
-import CPlatformExecutors
+package import CPlatformExecutors
 
-internal enum TimerFileDescriptor {
-  internal static let TFD_CLOEXEC = CPlatformExecutors.TFD_CLOEXEC
-  internal static let TFD_NONBLOCK = CPlatformExecutors.TFD_NONBLOCK
+package enum TimerFileDescriptor {
+  package static let TFD_CLOEXEC = CPlatformExecutors.TFD_CLOEXEC
+  package static let TFD_NONBLOCK = CPlatformExecutors.TFD_NONBLOCK
 
-  internal static func timerfd_settime(
+  package static func timerfd_settime(
     fd: CInt,
     flags: CInt,
     newValue: UnsafePointer<itimerspec>,
@@ -48,16 +48,16 @@ internal enum TimerFileDescriptor {
     }
   }
 
-  internal static func timerfd_create(clockId: CInt, flags: CInt) throws -> CInt {
+  package static func timerfd_create(clockId: CInt, flags: CInt) throws -> CInt {
     try retryingSyscall(blocking: false) {
       CPlatformExecutors.timerfd_create(clockId, flags)
     }.result
   }
-  internal static func timerfd_read(
+  package static func timerfd_read(
     descriptor: CInt,
     pointer: UnsafeMutableRawPointer,
-    size: size_t
-  ) throws -> IOResult<ssize_t> {
+    size: Int
+  ) throws -> IOResult<Int> {
     try syscallForbiddingEINVAL {
       unsafe read(descriptor, pointer, size)
     }

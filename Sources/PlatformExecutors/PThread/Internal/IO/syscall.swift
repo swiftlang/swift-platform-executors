@@ -39,7 +39,7 @@ import WASILibc
 #endif
 
 /// An result for an IO operation that was done on a non-blocking resource.
-enum IOResult<T: Equatable>: Equatable {
+package enum IOResult<T: Equatable>: Equatable {
   /// Signals that the IO operation could not be completed as otherwise we would need to block.
   case wouldBlock(T)
 
@@ -48,7 +48,7 @@ enum IOResult<T: Equatable>: Equatable {
 }
 
 extension IOResult where T: FixedWidthInteger {
-  var result: T {
+  package var result: T {
     switch self {
     case .processed(let value):
       return value
@@ -59,8 +59,8 @@ extension IOResult where T: FixedWidthInteger {
 }
 
 /// An `Error` for a failed syscall.
-struct SyscallError: Error, CustomStringConvertible {
-  let description: String
+package struct SyscallError: Error, CustomStringConvertible {
+  package let description: String
 
   private enum Error {
     #if os(Windows)
@@ -73,7 +73,7 @@ struct SyscallError: Error, CustomStringConvertible {
   private let error: Error
 
   /// The `errno` that was set for the operation.
-  var errnoCode: CInt {
+  package var errnoCode: CInt {
     switch self.error {
     case .errno(let code):
       return code
@@ -85,7 +85,7 @@ struct SyscallError: Error, CustomStringConvertible {
   /// - parameters:
   ///     - errorCode: the `errno` that was set for the operation.
   ///     - reason: the actual reason (in an human-readable form).
-  init(errnoCode code: CInt, reason: String) {
+  package init(errnoCode code: CInt, reason: String) {
     self.error = .errno(code)
     self.description = reason
   }
@@ -93,7 +93,7 @@ struct SyscallError: Error, CustomStringConvertible {
 
 @inline(__always)
 @discardableResult
-internal func retryingSyscall<T: FixedWidthInteger>(
+package func retryingSyscall<T: FixedWidthInteger>(
   blocking: Bool,
   where function: String = #function,
   _ body: () throws(SyscallError) -> T
@@ -126,7 +126,7 @@ internal func retryingSyscall<T: FixedWidthInteger>(
 // take twice the time, ie. we need this exception.
 @inline(__always)
 @discardableResult
-internal func syscallForbiddingEINVAL<T: FixedWidthInteger>(
+package func syscallForbiddingEINVAL<T: FixedWidthInteger>(
   where function: String = #function,
   _ body: () throws(SyscallError) -> T
 )
@@ -156,7 +156,7 @@ internal func syscallForbiddingEINVAL<T: FixedWidthInteger>(
 }
 
 @inline(never)
-func close(descriptor: CInt) throws(SyscallError) {
+package func close(descriptor: CInt) throws(SyscallError) {
   let res = close(descriptor)
   if res == -1 {
     #if os(Windows)

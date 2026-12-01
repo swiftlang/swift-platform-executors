@@ -25,31 +25,10 @@
 
 #if os(Linux) || os(Android) || os(FreeBSD) || canImport(Darwin) || os(WASI)
 @_spi(ExperimentalScheduling) @_spi(ConcurrencyExecutors) @_spi(ExperimentalCustomExecutors) import _Concurrency
-#if ExperimentalIO
-import _PlatformExecutorsCore
-@_spi(SplitContinuation) import _Concurrency
-#endif
 internal import Synchronization
 
 #if canImport(Darwin)
 import Dispatch
-#endif
-
-#if ExperimentalIO && !os(WASI)
-#if canImport(BasicContainers)
-internal import BasicContainers
-internal import DequeModule
-#elseif canImport(_PlatformExecutorsCollections)
-internal import _PlatformExecutorsCollections
-#endif
-
-#if canImport(Glibc)
-import Glibc
-#elseif canImport(Musl)
-import Musl
-#elseif canImport(Darwin)
-import Darwin
-#endif
 #endif
 
 /// A task executor that is backed by a single dedicated thread with platform-optimized I/O event handling.
@@ -67,23 +46,15 @@ import Darwin
 ///     // Work executes on dedicated thread
 /// }
 /// ```
-#if ExperimentalIO
-// The I/O layer keeps continuations in the executor, which need a newer OS.
-@available(anyAppleOS 27.0, *)
-#else
 @available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, visionOS 2.0, *)
-#endif
 @safe
 package final class PThreadExecutor: TaskExecutor, @unchecked Sendable {
-  /// The mechanism that performs this executor's I/O.
-  typealias Backend = PlatformIOBackend
-
   /// The executor context passed when running jobs or resuming continuations.
   // TODO: We should drop the TaskExecutor conformance of PThreadExecutor
   // in the future and also support passing both a serial and task executor
   // once the runtime fixes its execution context handling.
   @safe
-  enum ExecutionContext {
+  package enum ExecutionContext {
     case thisExecutor
     case task(UnownedTaskExecutor)
     case serial(UnownedSerialExecutor)
@@ -95,10 +66,10 @@ package final class PThreadExecutor: TaskExecutor, @unchecked Sendable {
     var pendingJobPop = false
     /// The condition variable that gets signalled once the thread is stopped.
     var stopConditionVariable: ConditionVariable<Bool>? = nil
-    #if ExperimentalIO && !os(WASI)
-    /// The I/O work that other threads handed to the executor's thread.
-    var submittedIOCommands = unsafe UniqueDeque<SubmittedIOCommand>()
-    #endif
+    /// The driver that a thread installed on the executor, which the next tick moves into the thread bound state.
+    var pendingDriver: (any PThreadExecutorDriver)? = nil
+    /// Whether a thread asked for a tick, to hand a driver over or to submit work to the installed one.
+    var driverTickRequested = false
     /// This is the queue of enqueued jobs for the continuous clock.
     var continuousClockJobs: NonCopyablePriorityQueue<(ContinuousClock.Instant, UnownedJob)> = {
       guard #available(SwiftStdlib 6.5, *) else {
@@ -117,8 +88,11 @@ package final class PThreadExecutor: TaskExecutor, @unchecked Sendable {
 
   /// This is the state that is bound to this thread.
   @safe struct ThreadBoundState: ~Copyable {
-    /// The backing storage for the backend.
-    var _backend: Backend
+    /// The selector that the executor's thread waits for wake ups and clock deadlines with.
+    var _selector: PlatformSelector
+
+    /// The driver that performs the executor's I/O, or `nil` if none is installed.
+    var _driver: (any PThreadExecutorDriver)? = nil
 
     /// The backing storage of the next executed jobs.
     fileprivate var _nextExecutedJobs: ContiguousArray<UnownedJob>
@@ -126,21 +100,8 @@ package final class PThreadExecutor: TaskExecutor, @unchecked Sendable {
     /// The jobs that were drained from the inbox, in the order they have to be executed in.
     fileprivate var _jobs = JobQueue()
 
-    #if ExperimentalIO && !os(WASI)
-    /// The backing storage of the next submitted I/O commands.
-    fileprivate var _nextSubmittedIOCommands = unsafe UniqueDeque<SubmittedIOCommand>()
-
-    /// The backing storage of the in-flight I/O operations.
-    ///
-    /// This is a `RigidDictionary`, since a `UniqueDictionary` shrinks when operations complete and has to
-    /// grow again when the next ones are submitted.
-    fileprivate var _inFlightIOOperations = RigidDictionary<IOOperationID, Resumption>(
-      capacity: IOOperation.reservedCapacity
-    )
-    #endif
-
-    fileprivate init(_nextExecutedJobs: consuming ContiguousArray<UnownedJob>, ioBackend: PThreadIOBackend) {
-      self._backend = Backend(ioBackend)
+    fileprivate init(_nextExecutedJobs: consuming ContiguousArray<UnownedJob>) {
+      self._selector = try! PlatformSelector()
       self._nextExecutedJobs = _nextExecutedJobs
     }
   }
@@ -165,17 +126,17 @@ package final class PThreadExecutor: TaskExecutor, @unchecked Sendable {
     }
   }
 
-  /// The executor's I/O mechanism.
+  /// The executor's selector.
   ///
   /// - Note: This may only be used on the executor's thread.
-  internal var _backend: Backend {
+  internal var _selector: PlatformSelector {
     _read {
       assert(self.onExecutor)
-      yield self._threadBoundState._backend
+      yield self._threadBoundState._selector
     }
     _modify {
       assert(self.onExecutor)
-      yield &self._threadBoundState._backend
+      yield &self._threadBoundState._selector
     }
   }
 
@@ -203,32 +164,6 @@ package final class PThreadExecutor: TaskExecutor, @unchecked Sendable {
     }
   }
 
-  #if ExperimentalIO && !os(WASI)
-  /// The I/O commands that are next in line to be applied.
-  private var nextSubmittedIOCommands: UniqueDeque<SubmittedIOCommand> {
-    _read {
-      assert(self.onExecutor)
-      yield unsafe self._threadBoundState._nextSubmittedIOCommands
-    }
-    _modify {
-      assert(self.onExecutor)
-      yield unsafe &self._threadBoundState._nextSubmittedIOCommands
-    }
-  }
-
-  /// The currently inflight I/O operations.
-  private var inFlightIOOperations: RigidDictionary<IOOperationID, Resumption> {
-    _read {
-      assert(self.onExecutor)
-      yield self._threadBoundState._inFlightIOOperations
-    }
-    _modify {
-      assert(self.onExecutor)
-      yield &self._threadBoundState._inFlightIOOperations
-    }
-  }
-  #endif
-
   /// The inbox that other threads put jobs into without taking a lock.
   ///
   /// This is a stack of the jobs themselves, newest first, that the executor's thread takes in one go. A value of zero
@@ -248,15 +183,13 @@ package final class PThreadExecutor: TaskExecutor, @unchecked Sendable {
   /// The identity of the thread that runs this executor while it runs and zero otherwise.
   private let runningThreadIdentity = Atomic<UInt>(0)
 
-  /// The handle that wakes the backend up from another thread.
+  /// The handle that wakes the selector up from another thread.
   ///
   /// This is held separately so waking the executor up never touches its thread bound state.
-  private let wakeupHandle: Backend.WakeupHandle
+  private let wakeupHandle: PlatformSelector.WakeupHandle
 
-  #if ExperimentalIO && !os(WASI)
-  /// The identity of the next submitted operation.
-  private let _nextOperationID = Atomic<UInt>(1)
-  #endif
+  /// The driver that is installed on the executor, or `nil` if none is.
+  private let _installedDriver = AtomicLazyReference<AnyObject>()
 
   /// The amount of jobs to process in a single executor tick.
   /// This is a static var since those optimize better
@@ -274,10 +207,10 @@ package final class PThreadExecutor: TaskExecutor, @unchecked Sendable {
   /// The execution context used when running jobs or resuming continuations.
   ///
   /// - Note: This is set before the executor's thread starts and read once when it starts running.
-  internal var executionContext = ExecutionContext.thisExecutor
+  package internal(set) var executionContext = ExecutionContext.thisExecutor
 
   /// Returns if we are currently running on the executor.
-  internal var onExecutor: Bool {
+  package var onExecutor: Bool {
     return self.runningThreadIdentity.load(ordering: .relaxed) == PThread.currentThreadIdentity
   }
 
@@ -292,13 +225,11 @@ package final class PThreadExecutor: TaskExecutor, @unchecked Sendable {
   ///   - stackSize: The stack size in bytes of the executor's background thread, or `nil` to use the
   ///     platform's default thread stack size. Must be greater than 0. The value is rounded up to a multiple
   ///     of the page size and to at least 128 KiB, or the platform's minimum thread stack size if larger.
-  ///   - ioBackend: The mechanism that the executor's thread waits for events and performs its I/O with.
   ///   - body: A closure that gets access to the task executor for the duration of execution.
   /// - Returns: The value returned by the body closure.
   package nonisolated(nonsending) static func withExecutor<Return, Failure: Error>(
     name: String,
     stackSize: Int? = nil,
-    ioBackend: PThreadIOBackend = .platformDefault,
     body: (PThreadExecutor) async throws(Failure) -> Return
   ) async throws(Failure) -> Return {
     do {
@@ -307,7 +238,6 @@ package final class PThreadExecutor: TaskExecutor, @unchecked Sendable {
         stackSize: stackSize,
         taskExecutor: nil,
         serialExecutor: nil,
-        ioBackend: ioBackend,
         body: body
       )
     } catch {
@@ -315,23 +245,24 @@ package final class PThreadExecutor: TaskExecutor, @unchecked Sendable {
     }
   }
 
+
   // For some reason using typed throws here trips over the compiler
   // and it is not able to reason that the thrown error inside asyncDo is a Failure
-  internal nonisolated(nonsending) static func _withExecutor<Return>(
+  package nonisolated(nonsending) static func _withExecutor<Return>(
     name: String,
     stackSize: Int? = nil,
     taskExecutor: UnownedTaskExecutor?,
     serialExecutor: UnownedSerialExecutor?,
-    ioBackend: PThreadIOBackend = .platformDefault,
+    configure: (PThreadExecutor) -> Void = { _ in },
     body: (PThreadExecutor) async throws -> Return
   ) async rethrows -> Return {
     let executor = unsafe PThreadExecutor(
       name: name,
       stackSize: stackSize,
       serialExecutor: serialExecutor,
-      taskExecutor: taskExecutor,
-      ioBackend: ioBackend
+      taskExecutor: taskExecutor
     )
+    configure(executor)
 
     return try await asyncDo {
       try await body(executor)
@@ -345,10 +276,9 @@ package final class PThreadExecutor: TaskExecutor, @unchecked Sendable {
     stackSize: Int? = nil,
     poolIndex: Int = 0,
     serialExecutor: UnownedSerialExecutor?,
-    taskExecutor: UnownedTaskExecutor?,
-    ioBackend: PThreadIOBackend = .platformDefault
+    taskExecutor: UnownedTaskExecutor?
   ) {
-    self.init(poolIndex: poolIndex, ioBackend: ioBackend)
+    self.init(poolIndex: poolIndex)
 
     // It is incredibly important that we pass the right task executor
     // to the run methods otherwise the Concurrency runtime will re-enqueue
@@ -397,13 +327,12 @@ package final class PThreadExecutor: TaskExecutor, @unchecked Sendable {
     }
   }
 
-  internal init(poolIndex: Int = 0, ioBackend: PThreadIOBackend = .platformDefault) {
+  internal init(poolIndex: Int = 0) {
     self.poolIndex = poolIndex
     self._threadBoundState = .init(
-      _nextExecutedJobs: ContiguousArray(),
-      ioBackend: ioBackend
+      _nextExecutedJobs: ContiguousArray()
     )
-    self.wakeupHandle = self._threadBoundState._backend.wakeupHandle
+    self.wakeupHandle = self._threadBoundState._selector.wakeupHandle
   }
 
   deinit {
@@ -411,12 +340,6 @@ package final class PThreadExecutor: TaskExecutor, @unchecked Sendable {
       self.inbox.load(ordering: .relaxed) <= Self.inboxSleeping,
       "PThreadExecutor had left over jobs when deiniting."
     )
-    #if ExperimentalIO && !os(WASI)
-    precondition(
-      self._multiThreadedState.withLock { unsafe $0.submittedIOCommands.isEmpty },
-      "PThreadExecutor had left over submitted I/O commands when deiniting."
-    )
-    #endif
   }
 
   package func enqueue(_ job: consuming ExecutorJob) {
@@ -445,8 +368,8 @@ package final class PThreadExecutor: TaskExecutor, @unchecked Sendable {
 
     // Only the first job that arrives while the executor waits has to wake it.
     if head == Self.inboxSleeping {
-      // Nothing we can do really if we fail to wake the backend
-      try? Backend.wakeup(self.wakeupHandle)
+      // Nothing we can do really if we fail to wake the selector
+      try? PlatformSelector.wakeup(self.wakeupHandle)
     }
   }
 
@@ -509,10 +432,10 @@ package final class PThreadExecutor: TaskExecutor, @unchecked Sendable {
         body(&state)
       }
     } else {
-      let shouldWakeBackend = self._multiThreadedState.withLock { state in
+      let shouldWakeSelector = self._multiThreadedState.withLock { state in
         body(&state)
         guard state.pendingJobPop else {
-          // We have to wake the backend and we are going to store that we are about to do that.
+          // We have to wake the selector and we are going to store that we are about to do that.
           state.pendingJobPop = true
           return true
         }
@@ -520,16 +443,16 @@ package final class PThreadExecutor: TaskExecutor, @unchecked Sendable {
         return false
       }
 
-      // We only need to wake up the backend if we're not in the executor. If we're in the executor already,
+      // We only need to wake up the selector if we're not in the executor. If we're in the executor already,
       // we're running a job already which means that we'll check at least once more if there are other jobs to run.
       // While we had the lock we also checked whether the executor was _already_ going to be woken.
       // This saves us a syscall on hot loops.
       //
       // In the future we'll use an MPSC queue here and that will complicate things, so we may get some spurious wakeups,
       // but as long as we're using the big dumb lock we can make this optimization safely.
-      if shouldWakeBackend {
-        // Nothing we can do really if we fail to wake the backend
-        try? Backend.wakeup(self.wakeupHandle)
+      if shouldWakeSelector {
+        // Nothing we can do really if we fail to wake the selector
+        try? PlatformSelector.wakeup(self.wakeupHandle)
       }
     }
   }
@@ -546,11 +469,11 @@ package final class PThreadExecutor: TaskExecutor, @unchecked Sendable {
     precondition(self.onExecutor)
   }
 
-  /// Wakes the backend up, which means a call to `wait` unblocks.
+  /// Wakes the selector up, which means a call to `wait` unblocks.
   ///
   /// - Note: This can be called from any thread.
   internal func _wakeupBackend() throws {
-    try Backend.wakeup(self.wakeupHandle)
+    try PlatformSelector.wakeup(self.wakeupHandle)
   }
 
   /// Returns a closure that runs a job on ``executionContext``.
@@ -577,19 +500,15 @@ package final class PThreadExecutor: TaskExecutor, @unchecked Sendable {
     // This is cleared before the thread can end since a later thread can have the same identity.
     self.runningThreadIdentity.store(PThread.currentThreadIdentity, ordering: .relaxed)
     defer { self.runningThreadIdentity.store(0, ordering: .relaxed) }
-    #if ExperimentalIO && !os(WASI)
+    #if !os(WASI)
     // Setting up the thread local so that a pool can identify if an enqueue belongs to its pool.
     unsafe PThread.setCurrentExecutor(UnsafeRawPointer(Unmanaged.passUnretained(self).toOpaque()))
     defer { unsafe PThread.setCurrentExecutor(nil) }
     #endif
     self.assertOnExecutor()
 
-    // We are creating our job runner and continuation resumer once to avoid
-    // any per-job/continuation overhead.
+    // We are creating our job runner once to avoid any per-job overhead.
     let runJob = self.makeJobRunner()
-    #if ExperimentalIO && !os(WASI)
-    let continuationResumer = self.makeContinuationResumer()
-    #endif
 
     // This is the outer loop that we use to block on our selector
     // and check if we should stop
@@ -604,35 +523,17 @@ package final class PThreadExecutor: TaskExecutor, @unchecked Sendable {
     // relies on the wakeup that enqueuing it sent.
     var strategy = IOWaitStrategy.now
 
-    #if ExperimentalIO
-    // The results of the operations that the backend handed over in a tick.
-    var completions = [(IOOperationID, Result<Int, IOError>)]()
-    completions.reserveCapacity(IOOperation.reservedCapacity)
-    #endif
-
     while true {
-      // Let's wait on the backend until an operation completes, a timer fires
-      // or there is other work to do.
-      #if ExperimentalIO
-      try self._backend.wait(strategy: strategy, completions: &completions)
-      #else
-      try self._backend.wait(strategy: strategy)
-      #endif
-
-      #if ExperimentalIO
-      // Resuming a submitter runs its continuation which can lead to another
-      // enqueue. In the future, we might even run the continuations inline by
-      // donating our thread.
-      #if !os(WASI)
-      for (id, result) in completions {
-        guard let resumption = self.inFlightIOOperations.removeValue(forKey: id) else {
-          fatalError("The I/O backend reported a result for an operation that is not in flight")
-        }
-        resumption.resume(with: result, using: continuationResumer)
+      // Let's wait until an operation completes, a timer fires or there is
+      // other work to do. A driver waits instead of the selector; the access
+      // to the thread bound state is held only during its wait, so tasks that
+      // are resumed inline can submit again right away.
+      if let driver = self.threadBoundState._driver {
+        try driver.wait(strategy: strategy, selector: &self._selector)
+        driver.resumeCompletions()
+      } else {
+        try self._selector.wait(strategy: strategy)
       }
-      #endif
-      completions.removeAll(keepingCapacity: true)
-      #endif
 
       var moreJobsQueued = false
       var nextContinuousClockDeadline: ContinuousClock.Instant?
@@ -645,16 +546,23 @@ package final class PThreadExecutor: TaskExecutor, @unchecked Sendable {
         // Jobs that other threads enqueued without taking the lock.
         self.drainInbox()
 
+        var driverWorkTaken = false
         (stopConditionVariable, moreJobsQueued, nextContinuousClockDeadline, nextSuspendingClockDeadline) = self
           ._multiThreadedState.withLock { state in
             // From here until the queues run empty another thread that enqueues
-            // a job with a deadline or an I/O command does not have to wake the backend.
+            // a job with a deadline or an I/O command does not have to wake the selector.
             state.pendingJobPop = true
 
-            #if ExperimentalIO && !os(WASI)
-            // We got some I/O commands that we should apply.
-            unsafe swap(&state.submittedIOCommands, &self.nextSubmittedIOCommands)
-            #endif
+            if state.driverTickRequested {
+              state.driverTickRequested = false
+              if let pendingDriver = state.pendingDriver {
+                state.pendingDriver = nil
+                self.threadBoundState._driver = pendingDriver
+              }
+              // We got some submitted work that the driver should apply.
+              self.threadBoundState._driver?.takeSubmittedWorkLocked()
+              driverWorkTaken = true
+            }
 
             // We were flagged to stop so we need to exit this loop
             if let stopConditionVariable = state.stopConditionVariable.take() {
@@ -677,10 +585,10 @@ package final class PThreadExecutor: TaskExecutor, @unchecked Sendable {
             return (nil, moreJobsQueued, nextContinuousClockDeadline, nextSuspendingClockDeadline)
           }
 
-        #if ExperimentalIO && !os(WASI)
-        // Submit the commands talks to the backend.
-        self.submitIOCommands()
-        #endif
+        if driverWorkTaken {
+          // Applying the work talks to the driver's mechanism.
+          self.threadBoundState._driver?.applySubmittedWork()
+        }
 
         if stopConditionVariable != nil {
           // We need to stop now and break out of the inner loop
@@ -890,346 +798,69 @@ extension PThreadExecutor: SchedulingExecutor {
 }
 #endif
 
-#if ExperimentalIO
-@available(anyAppleOS 27.0, *)
-#else
 @available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, visionOS 2.0, *)
-#endif
 extension PThreadExecutor: CustomStringConvertible {
   package var description: String {
     "PThreadExecutor(\(self.threadDescription))"
   }
 }
 
-#if ExperimentalIO && !os(WASI)
+// ==== -----------------------------------------------------------------------
+// MARK: Driver seam
 
-/// I/O work that another thread submitted to the executor's thread.
-@available(anyAppleOS 27.0, *)
-@unsafe internal enum SubmittedIOCommand: ~Copyable, Sendable {
-  /// Submit the operation to the backend, resuming the given resumption once it completes.
-  case submit(IOOperation, IOOperationID, PThreadExecutor.Resumption)
-
-  /// Cancel the operation with the given identity.
-  case cancel(IOOperationID)
-}
-
-@available(anyAppleOS 27.0, *)
+@available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, visionOS 2.0, *)
 extension PThreadExecutor {
-  /// What an in-flight operation resumes when its result arrives.
-  internal enum Resumption: ~Copyable {
-    /// Resumes with a connected socket.
-    case connection(Continuation<TCPConnection, IOError>, socket: CInt)
-
-    /// Resumes with the connection that an accept produced.
-    case acceptedConnection(Continuation<TCPConnection, IOError>)
-
-    /// Resumes with the number of bytes that a read or a write transferred.
-    case byteCount(Continuation<Int, IOError>)
-
-    /// Resumes with void, so the result only reports whether the operation succeeded.
-    case void(Continuation<Void, IOError>)
-
-    /// Resumes the continuation with the result that the backend reported
-    ///
-    /// - Parameters:
-    ///   - result: The result that the backend reported.
-    ///   - resumer: The resumer that offers the current thread to the resumed task.
-    internal consuming func resume(
-      with result: Result<Int, IOError>,
-      using resumer: ContinuationResumer
-    ) {
-      switch consume self {
-      case .connection(let continuation, let socket):
-        switch result {
-        case .success:
-          resumer.resumeConnection(
-            continuation,
-            .success(TCPConnection(fileDescriptor: socket))
-          )
-        case .failure(let error):
-          try? SocketSyscall.close(socket)
-          resumer.resumeConnection(continuation, .failure(error))
-        }
-
-      case .acceptedConnection(let continuation):
-        switch result {
-        case .success(let fileDescriptor):
-          resumer.resumeConnection(
-            continuation,
-            .success(TCPConnection(fileDescriptor: CInt(fileDescriptor)))
-          )
-        case .failure(let error):
-          resumer.resumeConnection(continuation, .failure(error))
-        }
-
-      case .byteCount(let continuation):
-        resumer.resumeByteCount(continuation, result)
-
-      case .void(let continuation):
-        resumer.resumeVoid(continuation, result.map { _ in () })
-      }
-    }
-
-    /// Resumes the continuation with the result that the backend reported.
-    internal consuming func resume(with result: Result<Int, IOError>) {
-      switch consume self {
-      case .connection(let continuation, let socket):
-        switch result {
-        case .success:
-          continuation.resume(returning: TCPConnection(fileDescriptor: socket))
-        case .failure(let error):
-          // We created the socket so we have to close it
-          // TODO: In the future with io_uring we need to go through the backend
-          // since io_uring should create the socket with `IORING_OP_SOCKET`.
-          try? SocketSyscall.close(socket)
-          continuation.resume(throwing: error)
-        }
-
-      case .acceptedConnection(let continuation):
-        switch result {
-        case .success(let fileDescriptor):
-          continuation.resume(
-            returning: TCPConnection(fileDescriptor: CInt(fileDescriptor))
-          )
-        case .failure(let error):
-          continuation.resume(throwing: error)
-        }
-
-      case .byteCount(let continuation):
-        continuation.resume(with: result)
-
-      case .void(let continuation):
-        switch result {
-        case .success:
-          continuation.resume()
-        case .failure(let error):
-          continuation.resume(throwing: error)
-        }
-      }
-    }
-  }
-}
-
-@available(anyAppleOS 27.0, *)
-extension PThreadExecutor {
-  /// Resumes continuations, offering the current thread to the resumed tasks.
-  internal struct ContinuationResumer {
-    /// Resumes a continuation that produces a connection.
-    let resumeConnection: (consuming Continuation<TCPConnection, IOError>, Result<TCPConnection, IOError>) -> Void
-
-    /// Resumes a continuation that produces a number of bytes.
-    let resumeByteCount: (consuming Continuation<Int, IOError>, Result<Int, IOError>) -> Void
-
-    /// Resumes a continuation that only reports whether its operation succeeded.
-    let resumeVoid: (consuming Continuation<Void, IOError>, Result<Void, IOError>) -> Void
-
-    /// Creates a resumer whose resumed tasks run inline if they run on the given task executor.
-    init(taskExecutor: UnownedTaskExecutor) {
-      self.resumeConnection = { continuation, result in
-        unsafe continuation.resumeSynchronously(with: result, on: taskExecutor)
-      }
-      self.resumeByteCount = { continuation, result in
-        unsafe continuation.resumeSynchronously(with: result, on: taskExecutor)
-      }
-      self.resumeVoid = { continuation, result in
-        unsafe continuation.resumeSynchronously(with: result, on: taskExecutor)
-      }
-    }
-
-    /// Creates a resumer whose resumed tasks run inline if they are isolated to the given serial executor.
-    init(serialExecutor: UnownedSerialExecutor) {
-      self.resumeConnection = { continuation, result in
-        unsafe continuation.resumeSynchronously(with: result, isolatedTo: serialExecutor)
-      }
-      self.resumeByteCount = { continuation, result in
-        unsafe continuation.resumeSynchronously(with: result, isolatedTo: serialExecutor)
-      }
-      self.resumeVoid = { continuation, result in
-        unsafe continuation.resumeSynchronously(with: result, isolatedTo: serialExecutor)
-      }
-    }
-  }
-
-  /// Returns a resumer that offers the current thread to resumed tasks that run on ``executionContext``.
-  internal func makeContinuationResumer() -> ContinuationResumer {
-    switch self.executionContext {
-    case .thisExecutor:
-      return unsafe ContinuationResumer(taskExecutor: self.asUnownedTaskExecutor())
-    case .task(let taskExecutor):
-      return unsafe ContinuationResumer(taskExecutor: taskExecutor)
-    case .serial(let serialExecutor):
-      return unsafe ContinuationResumer(serialExecutor: serialExecutor)
-    }
-  }
-}
-
-// MARK: - Submitting
-
-@available(anyAppleOS 27.0, *)
-extension PThreadExecutor {
-  /// Performs the operation and awaits its result.
+  /// The driver that is installed on the executor, or `nil` if none is.
   ///
-  /// - Important: Every pointer in the operation has to stay valid until this method returns.
-  ///
-  /// - Parameters:
-  ///   - operation: The operation to perform.
-  ///   - resumption: Returns what to resume with the given continuation once the operation completes.
-  /// - Returns: The result of the operation.
-  internal nonisolated(nonsending) func perform<Success: ~Copyable>(
-    _ operation: IOOperation,
-    resumption: (consuming Continuation<Success, IOError>) -> Resumption
-  ) async throws(IOError) -> Success {
-    try await withContinuation(
-      of: Success.self,
-      throwing: IOError.self
-    ) { (continuation, waiter) async throws(IOError) -> Success in
-      let priority = Task.currentPriority
-      guard let id = unsafe self.submit(operation, resuming: resumption(continuation)) else {
-        // The operation completed synchronously, so there is nothing
-        // to cancel and no reason to install the handlers.
-        return try await waiter.wait()
-      }
-      let escalate: @Sendable (TaskPriority, TaskPriority) -> Void = { _, newPriority in
-        // The handler also runs once when the wait starts, with the priority that the task has then.
-        guard newPriority > priority else { return }
-        self.escalatePriority(of: id, to: newPriority)
-      }
-      if unsafe operation.ignoresCancellation {
-        // The operation runs to completion, so it needs no cancellation handler.
-        return try await waiter.wait(onPriorityEscalated: escalate)
-      }
-      return try await waiter.wait(onCancel: { _ in self.cancel(id) }, onPriorityEscalated: escalate)
-    }
+  /// - Note: This can be read from any thread.
+  package var installedDriver: AnyObject? {
+    self._installedDriver.load()
   }
 
-  /// Submits the operation and holds on to what to resume once it completes.
+  /// Installs the driver that `make` creates, or returns the one that is already installed.
   ///
-  /// - Parameters:
-  ///   - operation: The operation to perform.
-  ///   - resumption: What to resume once the operation completes.
-  /// - Returns: The identity of the operation, or `nil` if it completed synchronously.
-  internal func submit(
-    _ operation: IOOperation,
-    resuming resumption: consuming Resumption
-  ) -> IOOperationID? {
-    // We first try to attempt the operation if it can be done synchronously.
-    if let result = unsafe Backend.attempt(operation, handle: self.wakeupHandle) {
-      resumption.resume(with: result)
-      return nil
+  /// The first driver wins; the executor's thread installs it on its next tick.
+  ///
+  /// - Note: This can be called from any thread.
+  ///
+  /// - Parameter make: Creates the driver to install.
+  /// - Returns: The installed driver.
+  package func installDriver<D: PThreadExecutorDriver>(_ make: () -> D) -> AnyObject {
+    let driver = make()
+    let stored = self._installedDriver.storeIfNil(driver)
+    guard stored === driver else {
+      // Another driver was installed first.
+      return stored
     }
-
-    let id = IOOperationID(
-      rawValue: self._nextOperationID.wrappingAdd(1, ordering: .relaxed).oldValue
-    )
-
-    // If we are on the executor we can submit right away otherwise
-    // we have to enqueue it and let the next tick pick it up.
-    if self.onExecutor {
-      unsafe self.threadBoundState.submit(operation, id: id, resuming: resumption)
-    } else {
-      unsafe self.enqueue(.submit(operation, id, resumption))
-    }
-
-    return id
-  }
-
-  /// Hands the work to the executor's thread.
-  private func enqueue(_ submitted: consuming SubmittedIOCommand) {
-    var submitted = unsafe Optional(consume submitted)
+    // Hand the driver to the executor's thread, which installs it on its next tick.
     self.modifyMultiThreadedStateAndWakeUpIfNeeded { state in
-      unsafe state.submittedIOCommands.append(submitted.take()!)
+      state.pendingDriver = driver
+      state.driverTickRequested = true
     }
+    return stored
   }
 
-  /// Cancels the operation with the given identity.
+  /// Runs `body` inside the executor's lock and asks for a tick of the executor's thread,
+  /// which takes the submitted work of the installed driver.
   ///
-  /// - Parameter id: The identity of the operation.
-  internal func cancel(_ id: IOOperationID) {
-    // If we are on the executor and the operation reached the backend we can
-    // cancel right away. Otherwise we have to enqueue it and let the next tick pick it up.
-    if self.onExecutor && self.threadBoundState.cancelIfInFlight(id) {
-      return
+  /// - Note: This can be called from any thread.
+  package func withLockRequestingDriverTick<R>(_ body: () -> R) -> R {
+    var result: R? = nil
+    self.modifyMultiThreadedStateAndWakeUpIfNeeded { state in
+      state.driverTickRequested = true
+      result = body()
     }
-    unsafe self.enqueue(.cancel(id))
+    return result!
   }
 
-  /// Escalates the priority of the operation with the given identity.
+  /// Runs `body` with the executor's selector.
   ///
-  /// - Parameters:
-  ///   - id: The identity of the operation.
-  ///   - newPriority: The new priority to set.
-  internal func escalatePriority(
-    of id: IOOperationID,
-    to newPriority: TaskPriority
-  ) {
-    // Neither a readiness based nor a completion based mechanism
-    // can re-prioritize an operation that is already submitted,
-    // so there is nothing to do here.
+  /// - Important: This may only be called on the executor's thread.
+  package func withSelector<R>(_ body: (inout PlatformSelector) throws -> R) rethrows -> R {
+    return try body(&self._selector)
   }
 }
 
-// MARK: - Running on the executor's thread
-
-@available(anyAppleOS 27.0, *)
-extension PThreadExecutor {
-  /// Submits the I/O commands that other threads enqueued over to this thread.
-  private func submitIOCommands() {
-    self.threadBoundState.applySubmittedIOCommands()
-  }
-}
-
-@available(anyAppleOS 27.0, *)
-extension PThreadExecutor.ThreadBoundState {
-  /// Submits the operation to the backend and holds on to what to resume once it completes.
-  ///
-  /// - Parameters:
-  ///   - operation: The operation to perform.
-  ///   - id: The identity of the operation.
-  ///   - resumption: What to resume once the operation completes.
-  fileprivate mutating func submit(
-    _ operation: IOOperation,
-    id: IOOperationID,
-    resuming resumption: consuming PThreadExecutor.Resumption
-  ) {
-    // There is no more room in the dictionary so we have to grow it.
-    if self._inFlightIOOperations.isFull {
-      self._inFlightIOOperations.reserveCapacity(2 * self._inFlightIOOperations.capacity)
-    }
-    let rejected = self._inFlightIOOperations.insertValue(resumption, forKey: id)
-    guard case .none = consume rejected else {
-      fatalError("An operation was submitted with the identity of one that is still in flight")
-    }
-    unsafe self._backend.submit(operation, id: id)
-  }
-
-  /// Cancels the operation with the given identity if it reached the backend and has not completed.
-  ///
-  /// - Parameter id: The identity of the operation.
-  /// - Returns: Whether the operation was in flight.
-  fileprivate mutating func cancelIfInFlight(_ id: IOOperationID) -> Bool {
-    guard self._inFlightIOOperations.containsKey(id) else {
-      return false
-    }
-    self._backend.cancel(id)
-    return true
-  }
-
-  /// Applies the I/O commands that other threads enqueued, in the order they were enqueued.
-  fileprivate mutating func applySubmittedIOCommands() {
-    while let submitted = unsafe self._nextSubmittedIOCommands.popFirst() {
-      switch unsafe consume submitted {
-      case .submit(let operation, let id, let resumption):
-        unsafe self.submit(operation, id: id, resuming: resumption)
-      case .cancel(let id):
-        // A cancellation can arrive after its operation completed
-        // so we filter out anything that is no longer in-flight.
-        _ = self.cancelIfInFlight(id)
-      }
-    }
-  }
-}
-
-#endif
 
 @available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, visionOS 2.0, *)
 private struct NonCopyablePriorityQueue<T>: ~Copyable {

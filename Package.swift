@@ -13,10 +13,10 @@ if ProcessInfo.processInfo.environment["SPI_PROCESSING"] == "1"
 }
 
 // The split continuation of swiftlang/swift#91981 is `anyAppleOS 9999` SPI in the toolchains that the I/O
-// interfaces require, so availability checking is disabled for the library.
-swiftSettings.append(
+// interfaces require, so availability checking is disabled for the I/O library.
+let asyncIOSwiftSettings: [SwiftSetting] = swiftSettings + [
   .unsafeFlags(["-Xfrontend", "-disable-availability-checking"], .when(traits: ["ExperimentalIO"]))
-)
+]
 
 // Availability Macros
 
@@ -55,7 +55,13 @@ let package = Package(
       targets: [
         "PlatformExecutors"
       ]
-    )
+    ),
+    .library(
+      name: "AsyncIO",
+      targets: [
+        "AsyncIO"
+      ]
+    ),
   ],
   traits: [
     // The I/O interfaces require a toolchain that contains the split continuation of
@@ -93,11 +99,30 @@ let package = Package(
     .target(
       name: "PlatformExecutors",
       dependencies: [
-        // `_PlatformExecutorsCore` only has the I/O interfaces. The Swift toolchain doesn't build it
-        // without the experimental I/O either.
-        .target(name: "_PlatformExecutorsCore", condition: .when(traits: ["ExperimentalIO"])),
         .target(name: "CPlatformExecutors"),
         .product(name: "BasicContainers", package: "swift-collections"),
+      ],
+      swiftSettings: swiftSettings
+    ),
+    .target(
+      name: "_AsyncIOCore",
+      swiftSettings: swiftSettings
+    ),
+    // The I/O implementations. Only has content with the `ExperimentalIO` trait:
+    // the target is always declared, its sources are guarded by `#if ExperimentalIO`.
+    .target(
+      name: "AsyncIO",
+      dependencies: [
+        // `_AsyncIOCore` only has the I/O interfaces. The Swift toolchain doesn't build it
+        // without the experimental I/O either.
+        .target(name: "_AsyncIOCore", condition: .when(traits: ["ExperimentalIO"])),
+        .target(name: "PlatformExecutors"),
+        .target(name: "CPlatformExecutors"),
+        .product(
+          name: "BasicContainers",
+          package: "swift-collections",
+          condition: .when(traits: ["ExperimentalIO"])
+        ),
         .product(
           name: "DequeModule",
           package: "swift-collections",
@@ -114,11 +139,7 @@ let package = Package(
           condition: .when(platforms: [.linux], traits: ["ExperimentalIOUring"])
         ),
       ],
-      swiftSettings: swiftSettings
-    ),
-    .target(
-      name: "_PlatformExecutorsCore",
-      swiftSettings: swiftSettings
+      swiftSettings: asyncIOSwiftSettings
     ),
     .target(
       name: "CPlatformExecutors",
@@ -128,11 +149,28 @@ let package = Package(
     ),
 
     // Tests
+    .target(
+      name: "PlatformExecutorsTestSupport",
+      dependencies: [
+        .target(name: "PlatformExecutors")
+      ],
+      path: "Tests/Support"
+    ),
     .testTarget(
       name: "PlatformExecutorsTests",
       dependencies: [
         .target(name: "PlatformExecutors"),
         .target(name: "CPlatformExecutors"),
+        .target(name: "PlatformExecutorsTestSupport"),
+      ]
+    ),
+    .testTarget(
+      name: "AsyncIOTests",
+      dependencies: [
+        .target(name: "AsyncIO"),
+        .target(name: "PlatformExecutors"),
+        .target(name: "CPlatformExecutors"),
+        .target(name: "PlatformExecutorsTestSupport"),
         .product(
           name: "BasicContainers",
           package: "swift-collections",
@@ -152,20 +190,23 @@ let package = Package(
     .executableTarget(
       name: "TCPPingPong",
       dependencies: [
-        .target(name: "PlatformExecutors")
+        .target(name: "AsyncIO"),
+        .target(name: "PlatformExecutors"),
       ],
       path: "Examples/TCPPingPong"
     ),
     .executableTarget(
       name: "TCPEcho",
       dependencies: [
-        .target(name: "PlatformExecutors")
+        .target(name: "AsyncIO"),
+        .target(name: "PlatformExecutors"),
       ],
       path: "Examples/TCPEcho"
     ),
     .executableTarget(
       name: "FileExample",
       dependencies: [
+        .target(name: "AsyncIO"),
         .target(name: "PlatformExecutors"),
         .product(
           name: "BasicContainers",

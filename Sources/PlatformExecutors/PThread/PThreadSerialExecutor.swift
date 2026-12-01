@@ -26,14 +26,10 @@
 /// // Stop the executor from another context
 /// mainExecutor.stop()
 /// ```
-#if ExperimentalIO
-@available(anyAppleOS 27.0, *)
-#else
 @available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, visionOS 2.0, *)
-#endif
 public final class PThreadSerialExecutor: SerialExecutor, @unchecked Sendable {
   /// This is implicity unwrapped since we need to pass self as the serial executor.
-  private var pThreadExecutor: PThreadExecutor!
+  package var pThreadExecutor: PThreadExecutor!
 
   /// Default initializer for internal use.
   internal init() {
@@ -72,13 +68,11 @@ public final class PThreadSerialExecutor: SerialExecutor, @unchecked Sendable {
   ///   - stackSize: The stack size in bytes of the executor's background thread, or `nil` to use the
   ///     platform's default thread stack size. Must be greater than 0. The value is rounded up to a multiple
   ///     of the page size and to at least 128 KiB, or the platform's minimum thread stack size if larger.
-  ///   - ioBackend: The mechanism that the executor's thread waits for events and performs its I/O with.
   ///   - body: A closure that gets access to the serial executor for the duration of execution.
   /// - Returns: The value returned by the body closure.
   public nonisolated(nonsending) static func withExecutor<Return, Failure: Error>(
     name: String,
     stackSize: Int? = nil,
-    ioBackend: PThreadIOBackend = .platformDefault,
     body: (PThreadSerialExecutor) async throws(Failure) -> Return
   ) async throws(Failure) -> Return {
     do {
@@ -86,7 +80,6 @@ public final class PThreadSerialExecutor: SerialExecutor, @unchecked Sendable {
         name: name,
         stackSize: stackSize,
         serialExecutor: nil,
-        ioBackend: ioBackend,
         body: body
       )
     } catch {
@@ -94,13 +87,14 @@ public final class PThreadSerialExecutor: SerialExecutor, @unchecked Sendable {
     }
   }
 
+
   // For some reason using typed throws here trips over the compiler
   // and it is not able to reason that the thrown error inside asyncDo is a Failure
-  internal nonisolated(nonsending) static func _withExecutor<Return>(
+  package nonisolated(nonsending) static func _withExecutor<Return>(
     name: String,
     stackSize: Int? = nil,
     serialExecutor: UnownedSerialExecutor?,
-    ioBackend: PThreadIOBackend = .platformDefault,
+    configure: (PThreadSerialExecutor) -> Void = { _ in },
     body: (PThreadSerialExecutor) async throws -> Return
   ) async rethrows -> Return {
     let executor = PThreadSerialExecutor()
@@ -108,9 +102,9 @@ public final class PThreadSerialExecutor: SerialExecutor, @unchecked Sendable {
       name: name,
       stackSize: stackSize,
       serialExecutor: serialExecutor ?? executor.asUnownedSerialExecutor(),
-      taskExecutor: nil,
-      ioBackend: ioBackend
+      taskExecutor: nil
     )
+    configure(executor)
 
     return try await asyncDo {
       try await body(executor)
@@ -141,11 +135,7 @@ public final class PThreadSerialExecutor: SerialExecutor, @unchecked Sendable {
 }
 #endif
 
-#if ExperimentalIO
-@available(anyAppleOS 27.0, *)
-#else
 @available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, visionOS 2.0, *)
-#endif
 extension PThreadSerialExecutor: CustomStringConvertible {
   public var description: String {
     "PThreadSerialExecutor(\(self.pThreadExecutor.threadDescription))"

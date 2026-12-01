@@ -15,6 +15,7 @@
 import Testing
 @_spi(ExperimentalScheduling) @_spi(ConcurrencyExecutors) @_spi(ExperimentalCustomExecutors) import _Concurrency
 @_spi(ExperimentalScheduling) @_spi(ConcurrencyExecutors) @_spi(ExperimentalCustomExecutors) import PlatformExecutors
+import PlatformExecutorsTestSupport
 
 @Suite
 struct PlatformExecutorTests {

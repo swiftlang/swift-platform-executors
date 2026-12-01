@@ -14,6 +14,7 @@
 import Testing
 @_spi(ExperimentalScheduling) @_spi(ConcurrencyExecutors) @_spi(ExperimentalCustomExecutors) import _Concurrency
 @_spi(ExperimentalScheduling) @_spi(ConcurrencyExecutors) @_spi(ExperimentalCustomExecutors) import PlatformExecutors
+import PlatformExecutorsTestSupport
 
 @Suite(.serialized) struct Win32ExecutorTests {
   @Test func testEventLoopExecutor() async {

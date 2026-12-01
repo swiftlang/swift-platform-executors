@@ -43,7 +43,7 @@ import wasi_pthread
 #endif
 
 @safe
-final class ConditionVariable<Value: ~Copyable>: @unchecked Sendable {
+package final class ConditionVariable<Value: ~Copyable>: @unchecked Sendable {
   #if os(Windows)
   typealias LockType = SRWLOCK
   typealias ConditionVariableType = CONDITION_VARIABLE
@@ -59,7 +59,7 @@ final class ConditionVariable<Value: ~Copyable>: @unchecked Sendable {
   private nonisolated(unsafe) let lock = UnsafeMutablePointer<LockType>.allocate(capacity: 1)
   private nonisolated(unsafe) let condition = UnsafeMutablePointer<ConditionVariableType>.allocate(capacity: 1)
 
-  init(_ state: consuming sending Value) {
+  package init(_ state: consuming sending Value) {
     unsafe self.state = state
     #if os(Windows)
     InitializeSRWLock(lock)
@@ -142,7 +142,7 @@ final class ConditionVariable<Value: ~Copyable>: @unchecked Sendable {
 
   /// Like `wait(when:block:)`, giving up once `timeout` has elapsed (the
   /// block then runs whether or not `when` holds).
-  func wait<Return, Failure: Error>(
+  package func wait<Return, Failure: Error>(
     until timeout: Duration,
     when: (inout sending Value) -> Bool,
     block: (inout sending Value) throws(Failure) -> Return
@@ -160,7 +160,7 @@ final class ConditionVariable<Value: ~Copyable>: @unchecked Sendable {
   }
   #endif
 
-  func signal<Return, Failure: Error>(
+  package func signal<Return, Failure: Error>(
     block: (inout sending Value) throws(Failure) -> Return
   ) throws(Failure) -> Return {
     self._lock()
@@ -176,7 +176,7 @@ final class ConditionVariable<Value: ~Copyable>: @unchecked Sendable {
   /// Runs the block while holding the lock, without signalling anybody.
   ///
   /// This is for changes that don't give a waiter anything to do.
-  func withLock<Return: ~Copyable>(
+  package func withLock<Return: ~Copyable>(
     _ block: (inout sending Value) -> Return
   ) -> Return {
     self._lock()
@@ -190,7 +190,7 @@ final class ConditionVariable<Value: ~Copyable>: @unchecked Sendable {
   /// block asks for it.
   ///
   /// The signal is sent after the lock is released.
-  func withLockAndSignalIfNeeded<Return>(
+  package func withLockAndSignalIfNeeded<Return>(
     _ block: (inout sending Value) -> (shouldSignal: Bool, result: Return)
   ) -> Return {
     self._lock()
@@ -202,7 +202,7 @@ final class ConditionVariable<Value: ~Copyable>: @unchecked Sendable {
     return result
   }
 
-  func signalAll<Return, Failure: Error>(
+  package func signalAll<Return, Failure: Error>(
     block: (inout sending Value) throws(Failure) -> Return
   ) throws(Failure) -> Return {
     self._lock()
@@ -215,13 +215,13 @@ final class ConditionVariable<Value: ~Copyable>: @unchecked Sendable {
     return try unsafe block(&state)
   }
 
-  func wait<Return: ~Copyable, Failure: Error>(
+  package func wait<Return: ~Copyable, Failure: Error>(
     block: (inout sending Value) throws(Failure) -> Return
   ) throws(Failure) -> Return {
     try self.wait(when: { _ in true }, block: block)
   }
 
-  func wait<Return: ~Copyable, Failure: Error>(
+  package func wait<Return: ~Copyable, Failure: Error>(
     when: (inout sending Value) -> Bool,
     block: (inout sending Value) throws(Failure) -> Return
   ) throws(Failure) -> Return {

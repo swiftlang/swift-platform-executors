@@ -35,36 +35,29 @@ internal import Synchronization
 ///     return await [result1, result2, result3]
 /// }
 /// ```
-#if ExperimentalIO
-@available(anyAppleOS 27.0, *)
-#else
 @available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, visionOS 2.0, *)
-#endif
 public final class PThreadTaskExecutor: TaskExecutor {
   /// The executor's name.
-  private let name: String
+  package let name: String
   /// The pool's executors.
   ///
   /// This is nonisolated(unsafe) and a var since we need to pass self to the individual threads which requires
   /// us to be fully initialized.
-  internal nonisolated(unsafe) var executors: [PThreadExecutor]!
+  internal nonisolated(unsafe) var _executors: [PThreadExecutor]!
   /// The current index for selecting the next executor to run on.
   private let index = Atomic<Int>(0)
-  #if ExperimentalIO
-  /// The number of threads that perform the file operations of mechanisms that cannot wait for files.
-  private let blockingPoolSize: Int
-  /// The queue of the threads that run blocking file operations as an unmanaged reference, or zero while it
-  /// doesn't exist. It is created the first time an operation needs it.
+  /// Whether this pool is the platform's default executor.
+  package let isPlatformDefault: Bool
+  /// The extension state that an extension installed on the pool, or `nil` if none is.
   ///
-  /// We are using an atomic here with a pointer to the queue to avoid swift_once overhead.
-  private let _blockingQueue = Atomic<UInt>(0)
-  /// Serializes the creation of the queue that runs blocking file operations.
-  private let _blockingQueueCreation = Mutex<Void>(())
-  #endif
-  #if ExperimentalIO && !os(WASI)
-  /// Whether the I/O mechanism of the pool's executors performs file operations.
-  internal let performsFileOperations: Bool
-  #endif
+  /// This is nonisolated(unsafe) since `AnyObject` is not Sendable; the reference is only ever
+  /// stored once and the atomic guards the access.
+  private nonisolated(unsafe) let _extensionState = AtomicLazyReference<AnyObject>()
+
+  /// The pool's executors.
+  package var executors: [PThreadExecutor] {
+    unsafe self._executors
+  }
 
   /// Creates a new `PThreadTaskExecutor` with the specified pool size and thread naming.
   ///
@@ -79,29 +72,17 @@ public final class PThreadTaskExecutor: TaskExecutor {
   ///     thread stack size. Must be greater than 0. The value is rounded up to a multiple of the page size and
   ///     to at least 128 KiB, or the platform's minimum thread stack size if larger.
   ///   - taskExecutor: The task executor to use in-case this executor gets wrapped.
-  ///   - ioBackend: The mechanism that the threads of the pool wait for events and perform their I/O with.
-  ///   - blockingPoolSize: The number of threads that perform file operations with blocking syscalls.
-  ///     If `nil` is passed then the pool size will be used.
   internal init(
     name: String,
     poolSize: Int? = nil,
     stackSize: Int? = nil,
     taskExecutor: UnownedTaskExecutor?,
-    ioBackend: PThreadIOBackend = .platformDefault,
-    blockingPoolSize: Int? = nil
+    isPlatformDefault: Bool = false
   ) {
     let poolSize = poolSize ?? SystemCoreCount.coreCount
     self.name = "\(name)-size(\(poolSize))"
     precondition(poolSize > 0, "The pool size must be positive")
-    // The default is evaluated once, so that all the executors use the same mechanism.
-    let ioBackend = ioBackend.resolvingPlatformDefault()
-    #if ExperimentalIO && !os(WASI)
-    self.performsFileOperations = ioBackend.performsFileOperations
-    #endif
-    #if ExperimentalIO
-    self.blockingPoolSize = blockingPoolSize ?? poolSize
-    precondition(self.blockingPoolSize > 0, "The blocking pool size must be positive")
-    #endif
+    self.isPlatformDefault = isPlatformDefault
     var executors = [PThreadExecutor]()
     executors.reserveCapacity(poolSize)
     let taskExecutor = unsafe taskExecutor ?? self.asUnownedTaskExecutor()
@@ -113,12 +94,11 @@ public final class PThreadTaskExecutor: TaskExecutor {
             stackSize: stackSize,
             poolIndex: i,
             serialExecutor: nil,
-            taskExecutor: unsafe taskExecutor,
-            ioBackend: ioBackend
+            taskExecutor: unsafe taskExecutor
           )
         )
     }
-    unsafe self.executors = executors
+    unsafe self._executors = executors
   }
 
   /// Creates a new platform-native pooled task executor.
@@ -134,17 +114,12 @@ public final class PThreadTaskExecutor: TaskExecutor {
   ///   - stackSize: The stack size in bytes of each thread in the pool, or `nil` to use the platform's default
   ///     thread stack size. Must be greater than 0. The value is rounded up to a multiple of the page size and
   ///     to at least 128 KiB, or the platform's minimum thread stack size if larger.
-  ///   - ioBackend: The mechanism that the threads of the pool wait for events and perform their I/O with.
-  ///   - blockingPoolSize: The number of threads that perform file operations with blocking syscalls.
-  ///     If `nil` is passed then the pool size will be used.
   ///   - body: A closure that gets access to the pooled task executor for the duration of execution.
   /// - Returns: The value returned by the body closure.
   public nonisolated(nonsending) static func withExecutor<Return, Failure: Error>(
     name: String,
     poolSize: Int? = nil,
     stackSize: Int? = nil,
-    ioBackend: PThreadIOBackend = .platformDefault,
-    blockingPoolSize: Int? = nil,
     body: (PThreadTaskExecutor) async throws(Failure) -> Return
   ) async throws(Failure) -> Return {
     do {
@@ -153,8 +128,6 @@ public final class PThreadTaskExecutor: TaskExecutor {
         poolSize: poolSize,
         stackSize: stackSize,
         taskExecutor: nil,
-        ioBackend: ioBackend,
-        blockingPoolSize: blockingPoolSize,
         body: body
       )
     } catch {
@@ -162,25 +135,24 @@ public final class PThreadTaskExecutor: TaskExecutor {
     }
   }
 
+
   // For some reason using typed throws here trips over the compiler
   // and it is not able to reason that the thrown error inside asyncDo is a Failure
-  internal nonisolated(nonsending) static func _withExecutor<Return>(
+  package nonisolated(nonsending) static func _withExecutor<Return>(
     name: String,
     poolSize: Int? = nil,
     stackSize: Int? = nil,
     taskExecutor: UnownedTaskExecutor?,
-    ioBackend: PThreadIOBackend = .platformDefault,
-    blockingPoolSize: Int? = nil,
+    configure: (PThreadTaskExecutor) -> Void = { _ in },
     body: (PThreadTaskExecutor) async throws -> Return
   ) async rethrows -> Return {
     let executor = unsafe PThreadTaskExecutor(
       name: name,
       poolSize: poolSize,
       stackSize: stackSize,
-      taskExecutor: taskExecutor,
-      ioBackend: ioBackend,
-      blockingPoolSize: blockingPoolSize
+      taskExecutor: taskExecutor
     )
+    configure(executor)
 
     return try await asyncDo {
       try await body(executor)
@@ -191,67 +163,47 @@ public final class PThreadTaskExecutor: TaskExecutor {
 
   /// Stops and joins the threads of the pool.
   internal func shutdownThreads() {
-    #if ExperimentalIO
-    let blockingQueue = self._blockingQueue.exchange(0, ordering: .acquiring)
-    if let pointer = unsafe UnsafeRawPointer(bitPattern: blockingQueue) {
-      unsafe Unmanaged<BlockingWorkQueue>.fromOpaque(pointer).takeRetainedValue().shutdown()
+    // The extensions are shut down first, while the executors are still running.
+    if let extensionState = unsafe self._extensionState.load() {
+      (extensionState as! any PThreadTaskExecutorExtension).shutdown()
     }
-    #endif
-    for pThreadExecutor in unsafe self.executors {
+    for pThreadExecutor in unsafe self._executors {
       pThreadExecutor.shutdown()
     }
   }
 
-  #if ExperimentalIO
-  /// Returns the queue of the threads that run blocking file operations, creating it if it does not exist yet.
-  internal func blockingQueue() -> BlockingWorkQueue {
-    if let queue = self.existingBlockingQueue() {
-      return queue
-    }
-    return self._blockingQueueCreation.withLock { _ in
-      if let queue = self.existingBlockingQueue() {
-        return queue
-      }
-      let queue = BlockingWorkQueue(
-        name: "\(self.name)-blocking",
-        threadCount: self.blockingPoolSize
-      )
-      // The atomic owns one reference to the queue until the threads are shut down.
-      let pointer = unsafe Unmanaged.passRetained(queue).toOpaque()
-      self._blockingQueue.store(UInt(bitPattern: pointer), ordering: .releasing)
-      return queue
-    }
+  /// Returns the extension state of the pool, creating it with `make` if it does not exist yet.
+  ///
+  /// The first extension wins; it is shut down before the pool's threads are joined.
+  ///
+  /// - Parameter make: Creates the extension state.
+  /// - Returns: The extension state of the pool.
+  package func extensionState<S: PThreadTaskExecutorExtension>(_ make: () -> S) -> S {
+    let state = unsafe self._extensionState.storeIfNil(make())
+    // Only the I/O layer installs extension state, so the type always matches.
+    return unsafe unsafeDowncast(state, to: S.self)
   }
-
-  private func existingBlockingQueue() -> BlockingWorkQueue? {
-    let queue = self._blockingQueue.load(ordering: .acquiring)
-    guard let pointer = unsafe UnsafeRawPointer(bitPattern: queue) else {
-      return nil
-    }
-    return unsafe Unmanaged<BlockingWorkQueue>.fromOpaque(pointer).takeUnretainedValue()
-  }
-  #endif
 
   public func enqueue(_ job: consuming ExecutorJob) {
     self.next().enqueue(job)
   }
 
   internal func next() -> PThreadExecutor {
-    unsafe self.executors[abs(self.index.wrappingAdd(1, ordering: .relaxed).newValue % self.executors.count)]
+    unsafe self._executors[abs(self.index.wrappingAdd(1, ordering: .relaxed).newValue % self._executors.count)]
   }
 
-  #if ExperimentalIO && !os(WASI)
+  #if !os(WASI)
   /// Returns the executor of the pool that the calling thread runs, or the next
   /// one if the calling thread is not one of the pool.
-  internal func current() -> PThreadExecutor {
+  package func current() -> PThreadExecutor {
     if let pointer = unsafe PThread.currentExecutor {
       // The thread runs an executor, which is not necessarily one of this pool.
       let executor = unsafe Unmanaged<PThreadExecutor>.fromOpaque(pointer)
       let index = unsafe executor._withUnsafeGuaranteedRef { $0.poolIndex }
-      if unsafe index < self.executors.count,
-        unsafe UnsafeRawPointer(Unmanaged.passUnretained(self.executors[index]).toOpaque()) == pointer
+      if unsafe index < self._executors.count,
+        unsafe UnsafeRawPointer(Unmanaged.passUnretained(self._executors[index]).toOpaque()) == pointer
       {
-        return unsafe self.executors[index]
+        return unsafe self._executors[index]
       }
     }
     return self.next()
@@ -276,11 +228,7 @@ public final class PThreadTaskExecutor: TaskExecutor {
 }
 #endif
 
-#if ExperimentalIO
-@available(anyAppleOS 27.0, *)
-#else
 @available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, visionOS 2.0, *)
-#endif
 extension PThreadTaskExecutor: CustomStringConvertible {
   public var description: String {
     "PThreadPoolExecutor(\(self.name))"

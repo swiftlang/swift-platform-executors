@@ -11,6 +11,7 @@
 //===----------------------------------------------------------------------===//
 
 #if ExperimentalIO && (os(Linux) || os(FreeBSD) || canImport(Darwin))
+import AsyncIO
 @_spi(ExperimentalScheduling) @_spi(ConcurrencyExecutors) @_spi(ExperimentalCustomExecutors) import PlatformExecutors
 @_spi(ExperimentalScheduling) @_spi(ConcurrencyExecutors) @_spi(ExperimentalCustomExecutors) import _Concurrency
 
@@ -22,7 +23,7 @@ import Darwin
 
 /// Writes a file, modifies it, and reads it back in several ways.
 @main
-@available(SwiftStdlib 6.5, *)
+@available(anyAppleOS 27.0, *)
 struct FileExample {
   static func main() async throws {
     let path = "/tmp/file-example-\(getpid()).txt"

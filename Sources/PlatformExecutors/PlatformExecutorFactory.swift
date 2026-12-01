@@ -135,13 +135,11 @@ private func environmentInt(_ name: String) -> Int? {
   @_spi(ExperimentalCustomExecutors) public static let mainExecutor: any MainExecutor = PThreadMainExecutor()
   public static let defaultExecutor: any TaskExecutor = {
     let coreCount = environmentInt("SWIFT_PLATFORM_DEFAULT_EXECUTOR_POOL_SIZE") ?? SystemCoreCount.coreCount
-    let blockingPoolSize = environmentInt("SWIFT_PLATFORM_DEFAULT_EXECUTOR_BLOCKING_POOL_SIZE")
-      .flatMap { $0 > 0 ? $0 : nil }
     return unsafe PThreadTaskExecutor(
       name: "global",
       poolSize: coreCount,
       taskExecutor: nil,
-      blockingPoolSize: blockingPoolSize
+      isPlatformDefault: true
     )
   }()
 

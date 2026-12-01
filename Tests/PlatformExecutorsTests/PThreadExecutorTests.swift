@@ -16,14 +16,15 @@ import CPlatformExecutors
 import Testing
 @_spi(ExperimentalScheduling) @_spi(ConcurrencyExecutors) @_spi(ExperimentalCustomExecutors) import _Concurrency
 @_spi(ExperimentalScheduling) @_spi(ConcurrencyExecutors) @_spi(ExperimentalCustomExecutors) import PlatformExecutors
+import PlatformExecutorsTestSupport
 
 @Suite
 struct PThreadExecutorTests {
-  @Test(arguments: PThreadIOBackend.tested)
+  @Test
   @available(SwiftStdlib 6.5, *)
-  func singleExecutor(ioBackend: PThreadIOBackend) async {
+  func singleExecutor() async {
     await PThreadTaskExecutor
-      .withExecutor(name: "Test", poolSize: 1, ioBackend: ioBackend) { executor in
+      .withExecutor(name: "Test", poolSize: 1) { executor in
         await withTaskExecutorPreference(executor) {
           for _ in 0...100 {
             await Task.yield()
@@ -32,13 +33,12 @@ struct PThreadExecutorTests {
       }
   }
 
-  @Test(arguments: PThreadIOBackend.tested)
+  @Test
   @available(SwiftStdlib 6.5, *)
-  func poolExecutor(ioBackend: PThreadIOBackend) async {
+  func poolExecutor() async {
     await PThreadTaskExecutor.withExecutor(
       name: "Test",
-      poolSize: 5,
-      ioBackend: ioBackend
+      poolSize: 5
     ) { executor in
       await withTaskExecutorPreference(executor) {
         for _ in 0...100 {
@@ -48,15 +48,14 @@ struct PThreadExecutorTests {
     }
   }
 
-  @Test(arguments: PThreadIOBackend.tested)
+  @Test
   @available(SwiftStdlib 6.5, *)
-  func taskExecutorStackSize(ioBackend: PThreadIOBackend) async {
+  func taskExecutorStackSize() async {
     let stackSize = 64 << 20
     await PThreadTaskExecutor.withExecutor(
       name: "BigStack",
       poolSize: 2,
-      stackSize: stackSize,
-      ioBackend: ioBackend
+      stackSize: stackSize
     ) { executor in
       await withTaskGroup { group in
         for _ in 0..<10 {
@@ -68,31 +67,29 @@ struct PThreadExecutorTests {
     }
   }
 
-  @Test(arguments: PThreadIOBackend.tested)
+  @Test
   @available(SwiftStdlib 6.5, *)
-  func serialExecutorStackSize(ioBackend: PThreadIOBackend) async {
+  func serialExecutorStackSize() async {
     let stackSize = 64 << 20
     await PThreadSerialExecutor.withExecutor(
       name: "BigStack",
-      stackSize: stackSize,
-      ioBackend: ioBackend
+      stackSize: stackSize
     ) { executor in
       let actor = StackSizeActor(executor: executor)
       #expect(await actor.currentStackSize() >= stackSize)
     }
   }
 
-  @Test(arguments: PThreadIOBackend.tested)
+  @Test
   @available(SwiftStdlib 6.5, *)
-  func stackSizeIsRoundedUp(ioBackend: PThreadIOBackend) async {
+  func stackSizeIsRoundedUp() async {
     // Not a page multiple and below the 128 KiB floor, which is enforced
     // because PTHREAD_STACK_MIN is too small to run Swift code on x86_64 glibc
     let stackSize = 1001
     await PThreadTaskExecutor.withExecutor(
       name: "TinyStack",
       poolSize: 1,
-      stackSize: stackSize,
-      ioBackend: ioBackend
+      stackSize: stackSize
     ) { executor in
       await Task(executorPreference: executor) {
         #expect(CPlatformExecutors_pthread_current_stack_size() >= 128 * 1024)
@@ -100,24 +97,24 @@ struct PThreadExecutorTests {
     }
   }
 
-  @Test(arguments: PThreadIOBackend.tested)
+  @Test
   @available(SwiftStdlib 6.5, *)
-  func test(ioBackend: PThreadIOBackend) async throws {
-    await PThreadExecutor.withExecutor(name: "Test", ioBackend: ioBackend) { executor in
+  func test() async throws {
+    await PThreadExecutor.withExecutor(name: "Test") { executor in
       #expect(await ExecutorFixture.test(executor: executor))
     }
-    await PThreadTaskExecutor.withExecutor(name: "Test", ioBackend: ioBackend) { executor in
+    await PThreadTaskExecutor.withExecutor(name: "Test") { executor in
       #expect(await ExecutorFixture.test(executor: executor))
     }
-    await PThreadSerialExecutor.withExecutor(name: "Test", ioBackend: ioBackend) { executor in
+    await PThreadSerialExecutor.withExecutor(name: "Test") { executor in
       #expect(await ExecutorFixture.test(executor: executor))
     }
   }
 
-  @Test(.timeLimit(.minutes(1)), arguments: PThreadIOBackend.tested)
+  @Test(.timeLimit(.minutes(1)))
   @available(SwiftStdlib 6.5, *)
-  func shortSleepsWhoseDeadlinePassesWhileTheExecutorPreparesToWait(ioBackend: PThreadIOBackend) async {
-    await PThreadTaskExecutor.withExecutor(name: "Test", poolSize: 1, ioBackend: ioBackend) { executor in
+  func shortSleepsWhoseDeadlinePassesWhileTheExecutorPreparesToWait() async {
+    await PThreadTaskExecutor.withExecutor(name: "Test", poolSize: 1) { executor in
       await withTaskExecutorPreference(executor) {
         await withTaskGroup(of: Void.self) { group in
           for _ in 0..<16 {
@@ -139,19 +136,18 @@ struct PThreadExecutorTests {
   }
 
   /// A sleep with an earlier deadline must wake an executor that already waits for a later one.
-  @Test(.timeLimit(.minutes(1)), arguments: PThreadIOBackend.tested)
+  @Test(.timeLimit(.minutes(1)))
   @available(SwiftStdlib 6.5, *)
-  func anEarlierSleepFiresWhileALaterOneIsPending(ioBackend: PThreadIOBackend) async {
-    await Self.anEarlierSleepFiresWhileALaterOneIsPending(clock: ContinuousClock(), ioBackend: ioBackend)
-    await Self.anEarlierSleepFiresWhileALaterOneIsPending(clock: SuspendingClock(), ioBackend: ioBackend)
+  func anEarlierSleepFiresWhileALaterOneIsPending() async {
+    await Self.anEarlierSleepFiresWhileALaterOneIsPending(clock: ContinuousClock())
+    await Self.anEarlierSleepFiresWhileALaterOneIsPending(clock: SuspendingClock())
   }
 
   @available(SwiftStdlib 6.5, *)
   private static func anEarlierSleepFiresWhileALaterOneIsPending<C: Clock>(
-    clock: C,
-    ioBackend: PThreadIOBackend
+    clock: C
   ) async where C.Duration == Duration {
-    await PThreadTaskExecutor.withExecutor(name: "Test", poolSize: 1, ioBackend: ioBackend) { executor in
+    await PThreadTaskExecutor.withExecutor(name: "Test", poolSize: 1) { executor in
       let later = Task(executorPreference: executor) {
         try? await Task.sleep(for: .seconds(30), clock: clock)
       }
@@ -168,10 +164,10 @@ struct PThreadExecutorTests {
   }
 
   /// Once a timer fired, the next sleeps must arm it again.
-  @Test(.timeLimit(.minutes(1)), arguments: PThreadIOBackend.tested)
+  @Test(.timeLimit(.minutes(1)))
   @available(SwiftStdlib 6.5, *)
-  func sleepsOneAfterAnotherEachFire(ioBackend: PThreadIOBackend) async {
-    await PThreadTaskExecutor.withExecutor(name: "Test", poolSize: 1, ioBackend: ioBackend) { executor in
+  func sleepsOneAfterAnotherEachFire() async {
+    await PThreadTaskExecutor.withExecutor(name: "Test", poolSize: 1) { executor in
       await withTaskExecutorPreference(executor) {
         for _ in 0..<5 {
           try? await Task.sleep(for: .milliseconds(20), clock: ContinuousClock())

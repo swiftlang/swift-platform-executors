@@ -13,9 +13,9 @@
 import Swift
 
 /// A generic priority queue, with a user-defined comparison function.
-struct PriorityQueue<T> {
+package struct PriorityQueue<T> {
   /// The backing store.
-  var storage: [T] = []
+  package var storage: [T] = []
 
   /// The comparison function; this should compare the priorities of
   /// two items in the queue, returning `true` if they satisfy the
@@ -23,7 +23,7 @@ struct PriorityQueue<T> {
   ///
   /// A `>` test will produce a max-queue, while a `<` test will
   /// result in a min-queue.
-  var compare: (borrowing T, borrowing T) -> Bool
+  package var compare: (borrowing T, borrowing T) -> Bool
 
   /// Initialise the queue.
   ///
@@ -36,15 +36,15 @@ struct PriorityQueue<T> {
   /// - compare: A closure that takes two arguments of type T, and
   ///            returns true if some condition holds.
   ///
-  init(compare: @escaping (borrowing T, borrowing T) -> Bool) {
+  package init(compare: @escaping (borrowing T, borrowing T) -> Bool) {
     self.compare = compare
   }
 
-  var count: Int {
+  package var count: Int {
     self.storage.count
   }
 
-  var isEmpty: Bool {
+  package var isEmpty: Bool {
     self.storage.isEmpty
   }
 
@@ -54,13 +54,13 @@ struct PriorityQueue<T> {
   ///
   /// - _ value: The item to push onto the queue.
   ///
-  mutating func push(_ value: T) {
+  package mutating func push(_ value: T) {
     storage.append(value)
     upHeap(ndx: storage.count - 1)
   }
 
   /// The highest priority item from the queue, or `nil` if none.
-  var top: T? {
+  package var top: T? {
     if storage.isEmpty {
       return nil
     }
@@ -81,7 +81,7 @@ struct PriorityQueue<T> {
   /// Returns: The next item in the queue, following the comparison
   ///          rule.
   ///
-  mutating func pop(when condition: (borrowing T) -> Bool) -> T? {
+  package mutating func pop(when condition: (borrowing T) -> Bool) -> T? {
     if storage.isEmpty {
       return nil
     }
@@ -104,7 +104,7 @@ struct PriorityQueue<T> {
   ///
   /// Returns: The next item in the queue, following the comparison
   ///          rule.
-  mutating func pop() -> T? {
+  package mutating func pop() -> T? {
     if storage.isEmpty {
       return nil
     }
@@ -124,7 +124,7 @@ struct PriorityQueue<T> {
   ///
   /// Returns: The next item in the queue, following the comparison
   ///          rule.
-  func peek() -> T? {
+  package func peek() -> T? {
     return storage.first
   }
 

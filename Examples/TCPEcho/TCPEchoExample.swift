@@ -11,12 +11,13 @@
 //===----------------------------------------------------------------------===//
 
 #if ExperimentalIO && (os(Linux) || os(FreeBSD) || canImport(Darwin))
+import AsyncIO
 @_spi(ExperimentalScheduling) @_spi(ConcurrencyExecutors) @_spi(ExperimentalCustomExecutors) import PlatformExecutors
 @_spi(ExperimentalScheduling) @_spi(ConcurrencyExecutors) @_spi(ExperimentalCustomExecutors) import _Concurrency
 
 /// Echoes messages between a client and a server over the loopback interface.
 @main
-@available(SwiftStdlib 6.5, *)
+@available(anyAppleOS 27.0, *)
 struct TCPEchoExample {
   /// The messages that the client sends.
   static let messages = ["Hello", "from", "the", "TCP", "echo", "example"]

@@ -11,12 +11,13 @@
 //===----------------------------------------------------------------------===//
 
 #if ExperimentalIO && (os(Linux) || os(FreeBSD) || canImport(Darwin))
+import AsyncIO
 @_spi(ExperimentalScheduling) @_spi(ConcurrencyExecutors) @_spi(ExperimentalCustomExecutors) import PlatformExecutors
 @_spi(ExperimentalScheduling) @_spi(ConcurrencyExecutors) @_spi(ExperimentalCustomExecutors) import _Concurrency
 
 /// Sends TCP ping pong between a client and a server over the loopback interface.
 @main
-@available(SwiftStdlib 6.5, *)
+@available(anyAppleOS 27.0, *)
 struct TCPPingPongExample {
   /// The number of iterations.
   static let rounds = 5
@@ -86,7 +87,7 @@ struct TCPPingPongExample {
   }
 }
 
-@available(SwiftStdlib 6.5, *)
+@available(anyAppleOS 27.0, *)
 extension TCPConnection {
   fileprivate mutating func write(message: String) async throws(IOError) {
     try await self.write(from: message.utf8Span.span.bytes)

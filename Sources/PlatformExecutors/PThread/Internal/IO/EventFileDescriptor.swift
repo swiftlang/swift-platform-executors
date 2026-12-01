@@ -31,29 +31,29 @@ import Musl
 #else
 import Android
 #endif
-import CPlatformExecutors
+package import CPlatformExecutors
 
-enum EventFileDescriptor {
-  static let EFD_CLOEXEC = CPlatformExecutors.EFD_CLOEXEC
-  static let EFD_NONBLOCK = CPlatformExecutors.EFD_NONBLOCK
-  typealias eventfd_t = CPlatformExecutors.eventfd_t
+package enum EventFileDescriptor {
+  package static let EFD_CLOEXEC = CPlatformExecutors.EFD_CLOEXEC
+  package static let EFD_NONBLOCK = CPlatformExecutors.EFD_NONBLOCK
+  package typealias eventfd_t = CPlatformExecutors.eventfd_t
 
   @inline(never)
-  static func eventfd_read(fd: CInt, value: UnsafeMutablePointer<UInt64>) throws -> CInt {
+  package static func eventfd_read(fd: CInt, value: UnsafeMutablePointer<UInt64>) throws -> CInt {
     return try retryingSyscall(blocking: false) {
       unsafe CPlatformExecutors.eventfd_read(fd, value)
     }.result
   }
 
   @inline(never)
-  internal static func eventfd_write(fd: CInt, value: UInt64) throws -> CInt {
+  package static func eventfd_write(fd: CInt, value: UInt64) throws -> CInt {
     return try retryingSyscall(blocking: false) {
       CPlatformExecutors.eventfd_write(fd, value)
     }.result
   }
 
   @inline(never)
-  static func makeEventFileDescriptor(initval: CUnsignedInt, flags: CInt) throws -> CInt {
+  package static func makeEventFileDescriptor(initval: CUnsignedInt, flags: CInt) throws -> CInt {
     return try retryingSyscall(blocking: false) {
       // Note: Please do _not_ remove the `numericCast`, this is to allow compilation in Ubuntu 14.04 and
       // other Linux distros which ship a glibc from before this commit:
