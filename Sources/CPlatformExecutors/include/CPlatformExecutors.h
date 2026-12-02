@@ -35,6 +35,7 @@ int CPlatformExecutors_accept4(int socket, struct sockaddr *address, socklen_t *
 
 #if !defined(_WIN32) && !defined(__wasi__)
 #include <stdbool.h>
+#include <stddef.h>
 #include <sys/socket.h>
 #include <sys/uio.h>
 
