@@ -12,7 +12,6 @@
 
 #if ExperimentalIO
 
-import _AsyncIOCore
 /// What ``UDPSocket`` and ``UDPConnection`` share.
 @available(anyAppleOS 27.0, *)
 struct UDPCore: ~Copyable, Sendable {

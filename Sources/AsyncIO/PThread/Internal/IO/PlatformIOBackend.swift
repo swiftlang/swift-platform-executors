@@ -13,7 +13,6 @@
 #if ExperimentalIO && !os(WASI)
 #if os(Linux) || os(Android) || os(FreeBSD) || canImport(Darwin)
 import PlatformExecutors
-import _AsyncIOCore
 
 #if !canImport(Darwin) && !canImport(Glibc) && !canImport(Musl) && !canImport(Android)
 #error("Unsupported platform")

@@ -14,7 +14,6 @@
 #if os(Linux) || os(Android) || os(FreeBSD) || canImport(Darwin)
 public import PlatformExecutors
 @_spi(ExperimentalScheduling) @_spi(ConcurrencyExecutors) @_spi(ExperimentalCustomExecutors) import _Concurrency
-public import _AsyncIOCore
 
 // MARK: - UDP socket operations
 

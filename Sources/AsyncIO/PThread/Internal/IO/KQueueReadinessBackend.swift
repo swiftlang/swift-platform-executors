@@ -27,7 +27,6 @@
 #if canImport(Darwin)
 
 import PlatformExecutors
-import _AsyncIOCore
 import Darwin
 #if canImport(BasicContainers)
 internal import BasicContainers

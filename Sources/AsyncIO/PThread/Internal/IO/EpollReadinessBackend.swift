@@ -27,7 +27,6 @@
 #if canImport(Glibc) || canImport(Musl) || canImport(Android)
 
 import PlatformExecutors
-import _AsyncIOCore
 #if canImport(Glibc)
 import Glibc
 #elseif canImport(Musl)

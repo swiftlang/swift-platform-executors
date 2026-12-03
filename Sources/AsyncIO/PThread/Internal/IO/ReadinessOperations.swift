@@ -13,7 +13,6 @@
 #if ExperimentalIO
 #if os(Linux) || os(Android) || os(FreeBSD) || canImport(Darwin)
 import PlatformExecutors
-import _AsyncIOCore
 
 #if canImport(Glibc)
 import Glibc

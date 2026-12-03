@@ -12,7 +12,6 @@
 
 #if ExperimentalIO
 #if os(Linux) || os(Android) || os(FreeBSD) || canImport(Darwin)
-import _AsyncIOCore
 
 #if canImport(Glibc)
 import Glibc
@@ -31,7 +30,6 @@ extension SocketAddress {
       AF_INET
     case .v6:
       AF_INET6
-    @unknown default: fatalError("Unsupported socket address: \(self)")
     }
   }
 
@@ -71,7 +69,6 @@ extension SocketAddress {
         }
       }
       return try unsafe Self.withUnsafeSockAddress(of: &address, body)
-    @unknown default: fatalError("Unsupported socket address: \(self)")
     }
   }
 

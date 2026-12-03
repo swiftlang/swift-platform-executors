@@ -28,15 +28,12 @@ This package provides high-performance platform-native executors for Swift
 Concurrency that do not rely on Dispatch or Foundation to provide the job
 scheduling system.
 
-The package has three modules:
+The package has two modules:
 
 - `PlatformExecutors` provides the executors.
-- `AsyncIO` provides the I/O implementations that the executors perform, built
-  with the `ExperimentalIO` trait. It re-exports `_AsyncIOCore`, so importing
-  `AsyncIO` is enough to use the I/O interfaces.
-- `_AsyncIOCore` provides the I/O protocols and vocabulary types. It is an
-  implementation detail of `AsyncIO`; import `AsyncIO` instead of depending on
-  it directly.
+- `AsyncIO` provides the I/O protocols and vocabulary types and the I/O
+  implementations that the executors perform, built with the `ExperimentalIO`
+  trait.
 
 
 ## ⚙️ Use Cases

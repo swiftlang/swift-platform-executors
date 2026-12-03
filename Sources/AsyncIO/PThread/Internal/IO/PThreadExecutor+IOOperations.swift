@@ -14,7 +14,6 @@
 #if os(Linux) || os(Android) || os(FreeBSD) || canImport(Darwin)
 import PlatformExecutors
 @_spi(ExperimentalScheduling) @_spi(ConcurrencyExecutors) @_spi(ExperimentalCustomExecutors) import _Concurrency
-import _AsyncIOCore
 @_spi(SplitContinuation) import _Concurrency
 
 #if canImport(Glibc)

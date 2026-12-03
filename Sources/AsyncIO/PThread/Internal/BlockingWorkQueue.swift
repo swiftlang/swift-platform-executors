@@ -14,7 +14,6 @@
 #if os(Linux) || os(Android) || os(FreeBSD) || canImport(Darwin)
 import PlatformExecutors
 @_spi(SplitContinuation) import _Concurrency
-import _AsyncIOCore
 #if canImport(BasicContainers)
 internal import BasicContainers
 #elseif canImport(_PlatformExecutorsCollections)

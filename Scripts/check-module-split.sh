@@ -17,8 +17,8 @@ if grep -rn '#if.*ExperimentalIO' Sources/PlatformExecutors; then
   exit 1
 fi
 
-if grep -rnE 'import (_AsyncIOCore|AsyncIO)' Sources/PlatformExecutors; then
-  echo "error: Sources/PlatformExecutors must not import the I/O modules" >&2
+if grep -rnE 'import AsyncIO' Sources/PlatformExecutors; then
+  echo "error: Sources/PlatformExecutors must not import AsyncIO" >&2
   exit 1
 fi
 

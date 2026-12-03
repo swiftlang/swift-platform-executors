@@ -104,18 +104,11 @@ let package = Package(
       ],
       swiftSettings: swiftSettings
     ),
-    .target(
-      name: "_AsyncIOCore",
-      swiftSettings: swiftSettings
-    ),
     // The I/O implementations. Only has content with the `ExperimentalIO` trait:
     // the target is always declared, its sources are guarded by `#if ExperimentalIO`.
     .target(
       name: "AsyncIO",
       dependencies: [
-        // `_AsyncIOCore` only has the I/O interfaces. The Swift toolchain doesn't build it
-        // without the experimental I/O either.
-        .target(name: "_AsyncIOCore", condition: .when(traits: ["ExperimentalIO"])),
         .target(name: "PlatformExecutors"),
         .target(name: "CPlatformExecutors"),
         .product(

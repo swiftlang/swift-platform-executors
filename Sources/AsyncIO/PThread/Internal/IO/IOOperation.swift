@@ -12,7 +12,6 @@
 
 #if ExperimentalIO
 #if os(Linux) || os(Android) || os(FreeBSD) || canImport(Darwin) || os(WASI)
-import _AsyncIOCore
 
 #if canImport(Glibc)
 import Glibc

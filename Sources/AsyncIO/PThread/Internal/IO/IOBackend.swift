@@ -14,7 +14,6 @@
 #if os(Linux) || os(Android) || os(FreeBSD) || canImport(Darwin)
 
 import PlatformExecutors
-import _AsyncIOCore
 
 /// The mechanism that a ``PThreadExecutor`` performs its I/O with.
 ///
