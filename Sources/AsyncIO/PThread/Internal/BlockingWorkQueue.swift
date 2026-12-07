@@ -15,8 +15,11 @@
 import PlatformExecutors
 @_spi(SplitContinuation) import _Concurrency
 #if canImport(BasicContainers)
-internal import BasicContainers
+@_implementationOnly import BasicContainers
+#elseif canImport(_SwiftInternalCollections)
+internal import _SwiftInternalCollections
 #elseif canImport(_PlatformExecutorsCollections)
+// TODO: Remove once the Swift toolchain builds `_SwiftInternalCollections`
 internal import _PlatformExecutorsCollections
 #endif
 internal import Synchronization
@@ -61,7 +64,9 @@ final class BlockingWorkQueue: @unchecked Sendable {
     var isStopping: Bool
   }
 
-  @unsafe private struct State: ~Copyable {
+  // `@_implementationOnly`, like the stored properties of the queue that use swift-collections, which is
+  // imported implementation-only.
+  @_implementationOnly @unsafe private struct State: ~Copyable {
     /// The keys of the operations in the order they run in. This includes the keys of cancelled operations
     /// and the stale ones of escalated operations, which the workers skip.
     // TODO: We should check if we can avoid stale keys in the future without
@@ -81,13 +86,13 @@ final class BlockingWorkQueue: @unchecked Sendable {
   }
 
   /// The queue's thread.
-  private let state = unsafe ConditionVariable(State())
+  @_implementationOnly private let state = unsafe ConditionVariable(State())
 
   /// The identity of the next submitted operation.
   private let nextID = Atomic<UInt64>(0)
 
   /// The threads of the pool, which are joined and removed by ``shutdown()``.
-  private var threads: UniqueArray<Thread>
+  @_implementationOnly private var threads: UniqueArray<Thread>
 
   /// Creates the pool and starts its threads.
   ///

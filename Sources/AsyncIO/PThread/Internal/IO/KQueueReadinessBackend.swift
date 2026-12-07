@@ -28,11 +28,6 @@
 
 import PlatformExecutors
 import Darwin
-#if canImport(BasicContainers)
-internal import BasicContainers
-#elseif canImport(_PlatformExecutorsCollections)
-internal import _PlatformExecutorsCollections
-#endif
 
 /// A readiness based I/O mechanism that layers operations on a ``KQueueSelector``.
 ///

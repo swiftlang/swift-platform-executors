@@ -17,9 +17,12 @@ import PlatformExecutors
 internal import Synchronization
 
 #if canImport(BasicContainers)
-internal import BasicContainers
-internal import DequeModule
+@_implementationOnly import BasicContainers
+@_implementationOnly import DequeModule
+#elseif canImport(_SwiftInternalCollections)
+internal import _SwiftInternalCollections
 #elseif canImport(_PlatformExecutorsCollections)
+// TODO: Remove once the Swift toolchain builds `_SwiftInternalCollections`
 internal import _PlatformExecutorsCollections
 #endif
 
@@ -54,7 +57,10 @@ final class PThreadIOEventLoop: PThreadExecutorDriver, @unchecked Sendable {
   unowned(unsafe) let executor: PThreadExecutor
 
   /// The mechanism that performs the I/O.
-  var backend: PlatformIOBackend
+  ///
+  /// The stored properties that use swift-collections or swift-system, which are imported
+  /// implementation-only, are `@_implementationOnly`.
+  @_implementationOnly var backend: PlatformIOBackend
 
   /// The configuration that selected the mechanism, resolved of its platform default.
   ///
@@ -65,7 +71,7 @@ final class PThreadIOEventLoop: PThreadExecutorDriver, @unchecked Sendable {
   ///
   /// This is a `RigidDictionary`, since a `UniqueDictionary` shrinks when operations complete and has to
   /// grow again when the next ones are submitted.
-  var inFlightIOOperations = RigidDictionary<IOOperationID, PThreadExecutor.Resumption>(
+  @_implementationOnly var inFlightIOOperations = RigidDictionary<IOOperationID, PThreadExecutor.Resumption>(
     capacity: IOOperation.reservedCapacity
   )
 
@@ -73,10 +79,10 @@ final class PThreadIOEventLoop: PThreadExecutorDriver, @unchecked Sendable {
   ///
   /// - Important: This may only be touched inside ``PThreadExecutor/withLockRequestingDriverTick(_:)``
   ///   or ``takeSubmittedWorkLocked()``, which both hold the executor's lock.
-  var lockedCommands = unsafe UniqueDeque<SubmittedIOCommand>()
+  @_implementationOnly var lockedCommands = unsafe UniqueDeque<SubmittedIOCommand>()
 
   /// The I/O work that the executor's thread applies next.
-  var nextSubmittedCommands = unsafe UniqueDeque<SubmittedIOCommand>()
+  @_implementationOnly var nextSubmittedCommands = unsafe UniqueDeque<SubmittedIOCommand>()
 
   /// The identity of the next submitted operation.
   let nextOperationID = Atomic<UInt>(1)

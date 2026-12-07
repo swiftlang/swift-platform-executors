@@ -99,8 +99,7 @@ let package = Package(
     .target(
       name: "PlatformExecutors",
       dependencies: [
-        .target(name: "CPlatformExecutors"),
-        .product(name: "BasicContainers", package: "swift-collections"),
+        .target(name: "CPlatformExecutors")
       ],
       swiftSettings: swiftSettings
     ),
@@ -236,6 +235,10 @@ where [.executable, .test, .regular].contains(
 
   // `Builtin.stackAlloc` for temporary allocations that outlive the suspension points of an `async` function.
   settings.append(.enableExperimentalFeature("BuiltinModule"))
+
+  // Check the `@_implementationOnly` imports of swift-collections and swift-system without library evolution, so that
+  // their types can't leak into the API or the memory layout of exported types, and clients don't load them.
+  settings.append(.enableExperimentalFeature("CheckImplementationOnly"))
 
   // https://github.com/swiftlang/swift-evolution/blob/main/proposals/0480-swiftpm-warning-control.md
   settings.append(.treatAllWarnings(as: .error))

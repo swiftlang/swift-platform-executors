@@ -23,7 +23,11 @@ import PlatformExecutors
 /// The readiness based mechanisms are handed the selector of the executor's thread, which they arm
 /// and wait on. A completion based mechanism waits on its own queue and ignores the selector; it
 /// observes the selector's wake ups through the selector's wakeup event file descriptor.
+///
+/// `@_implementationOnly`, because the io_uring mechanism stores types of swift-system, which is imported
+/// implementation-only.
 @available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, visionOS 2.0, *)
+@_implementationOnly
 enum PlatformIOBackend: ~Copyable {
   #if canImport(Darwin)
   case kqueue(KQueueReadinessBackend)

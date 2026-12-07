@@ -12,5 +12,6 @@
 
 #if !canImport(BasicContainers)
 // In the Swift toolchain, use the standard library's `UniqueArray`.
+@available(SwiftPlatformExecutors 0.1.0, *)
 package typealias UniqueArray<Element: ~Copyable> = Swift.UniqueArray<Element>
 #endif

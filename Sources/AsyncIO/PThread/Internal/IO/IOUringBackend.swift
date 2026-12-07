@@ -15,16 +15,28 @@
 import PlatformExecutors
 import Glibc
 import CPlatformExecutors
+// Implementation-only where the compiler checks that the types of swift-system
+// don't leak into the API or the memory layout of exported types, in builds
+// without library evolution. With library evolution, as in the Swift
+// toolchain, clients already don't load the dependencies of internal imports.
+#if hasFeature(CheckImplementationOnly)
+@_implementationOnly import SystemPackage
+@_implementationOnly import SystemSockets
+#else
 import SystemPackage
 import SystemSockets
+#endif
 
 /// An I/O mechanism that uses `io_uring`.
 ///
 /// The mechanism waits on its ring instead of the selector of the executor's thread. It registers
 /// the selector's wakeup event file descriptor with the ring, so waking the executor up completes
 /// a request and ends the wait.
+///
+/// `@_implementationOnly`, because it stores types of swift-system, which is imported implementation-only.
 @available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, visionOS 2.0, *)
 @safe
+@_implementationOnly
 struct IOUringBackend: ~Copyable {
   /// The ring that the operations are submitted to.
   private var ring: IORing

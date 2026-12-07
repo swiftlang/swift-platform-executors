@@ -32,11 +32,6 @@ import Musl
 import Android
 #endif
 import CPlatformExecutors
-#if canImport(BasicContainers)
-package import BasicContainers
-#elseif canImport(_PlatformExecutorsCollections)
-package import _PlatformExecutorsCollections
-#endif
 
 /// A selector that uses epoll for eventing.
 ///

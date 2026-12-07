@@ -26,11 +26,6 @@
 #if canImport(Darwin)
 
 import Darwin
-#if canImport(BasicContainers)
-package import BasicContainers
-#elseif canImport(_PlatformExecutorsCollections)
-package import _PlatformExecutorsCollections
-#endif
 
 private let sysKevent = unsafe kevent
 

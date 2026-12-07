@@ -35,11 +35,6 @@ import Musl
 import Android
 #endif
 import CPlatformExecutors
-#if canImport(BasicContainers)
-internal import BasicContainers
-#elseif canImport(_PlatformExecutorsCollections)
-internal import _PlatformExecutorsCollections
-#endif
 
 /// A readiness based I/O mechanism that layers operations on an ``EpollSelector``.
 ///
