@@ -106,14 +106,16 @@ public struct TCPConnection: ~Copyable, Sendable {
   /// - Returns: The buffer with the bytes that were read, which the caller has to return. It holds no bytes if the
   ///   peer closed its side of the connection.
   public mutating func read() async throws(IOError) -> LeasedBuffer {
-    try await Self.read(connection: self.connection, on: self.scheduler)
+    try await Self.read(connection: &self.connection, on: self.scheduler)
   }
 
   private static func read<Scheduler: TCPSocketOperationScheduler>(
-    connection: (any Sendable)?,
+    connection: inout (any Sendable)?,
     on scheduler: Scheduler
   ) async throws(IOError) -> LeasedBuffer {
-    try await scheduler.read(connection: Self.connection(connection, of: scheduler))
+    var handle = Self.connection(connection, of: scheduler)
+    defer { connection = handle }
+    return try await scheduler.read(connection: &handle)
   }
 
   /// Reads once from the socket into a buffer that the platform provides, and hands the bytes that were read to
@@ -125,15 +127,17 @@ public struct TCPConnection: ~Copyable, Sendable {
   public mutating func read<Return: ~Copyable>(
     _ body: (inout OutputRawSpan) -> Return
   ) async throws(IOError) -> Return {
-    try await Self.read(connection: self.connection, on: self.scheduler, body)
+    try await Self.read(connection: &self.connection, on: self.scheduler, body)
   }
 
   private static func read<Scheduler: TCPSocketOperationScheduler, Return: ~Copyable>(
-    connection: (any Sendable)?,
+    connection: inout (any Sendable)?,
     on scheduler: Scheduler,
     _ body: (inout OutputRawSpan) -> Return
   ) async throws(IOError) -> Return {
-    try await scheduler.read(connection: Self.connection(connection, of: scheduler), body: body)
+    var handle = Self.connection(connection, of: scheduler)
+    defer { connection = handle }
+    return try await scheduler.read(connection: &handle, body: body)
   }
 
   /// Writes all bytes of the given buffer to the socket.
@@ -247,7 +251,7 @@ extension TCPConnection {
     private let scheduler: any TCPSocketOperationScheduler
 
     /// The scheduler's handle of the socket.
-    private let connection: (any Sendable)?
+    private var connection: (any Sendable)?
 
     @_lifetime(borrow owner)
     fileprivate init(_ owner: borrowing TCPConnection) {
@@ -272,7 +276,7 @@ extension TCPConnection {
     ///
     /// - Returns: The buffer with the bytes that were read, which the caller has to return.
     public mutating func read() async throws(IOError) -> LeasedBuffer {
-      try await TCPConnection.read(connection: self.connection, on: self.scheduler)
+      try await TCPConnection.read(connection: &self.connection, on: self.scheduler)
     }
 
     /// Reads once from the socket into a buffer that the platform provides, and hands the bytes that were read
@@ -284,7 +288,7 @@ extension TCPConnection {
     public mutating func read<Return: ~Copyable>(
       _ body: (inout OutputRawSpan) -> Return
     ) async throws(IOError) -> Return {
-      try await TCPConnection.read(connection: self.connection, on: self.scheduler, body)
+      try await TCPConnection.read(connection: &self.connection, on: self.scheduler, body)
     }
   }
 
