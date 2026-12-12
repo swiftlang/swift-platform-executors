@@ -62,8 +62,8 @@ final class ConditionVariable<Value: ~Copyable>: @unchecked Sendable {
   init(_ state: consuming sending Value) {
     unsafe self.state = state
     #if os(Windows)
-    InitializeSRWLock(lock)
-    InitializeConditionVariable(condition)
+    unsafe InitializeSRWLock(lock)
+    unsafe InitializeConditionVariable(condition)
     #else
     unsafe pthread_mutex_init(lock, nil)
     unsafe pthread_cond_init(condition, nil)
@@ -72,7 +72,7 @@ final class ConditionVariable<Value: ~Copyable>: @unchecked Sendable {
 
   private func _lock() {
     #if os(Windows)
-    AcquireSRWLockExclusive(lock)
+    unsafe AcquireSRWLockExclusive(lock)
     #else
     unsafe pthread_mutex_lock(lock)
     #endif
@@ -80,7 +80,7 @@ final class ConditionVariable<Value: ~Copyable>: @unchecked Sendable {
 
   private func _unlock() {
     #if os(Windows)
-    ReleaseSRWLockExclusive(lock)
+    unsafe ReleaseSRWLockExclusive(lock)
     #else
     unsafe pthread_mutex_unlock(lock)
     #endif
@@ -88,7 +88,7 @@ final class ConditionVariable<Value: ~Copyable>: @unchecked Sendable {
 
   private func _signal() {
     #if os(Windows)
-    WakeConditionVariable(condition)
+    unsafe WakeConditionVariable(condition)
     #else
     unsafe pthread_cond_signal(condition)
     #endif
@@ -96,7 +96,7 @@ final class ConditionVariable<Value: ~Copyable>: @unchecked Sendable {
 
   private func _signalAll() {
     #if os(Windows)
-    WakeAllConditionVariable(condition)
+    unsafe WakeAllConditionVariable(condition)
     #else
     unsafe pthread_cond_broadcast(condition)
     #endif
@@ -104,7 +104,7 @@ final class ConditionVariable<Value: ~Copyable>: @unchecked Sendable {
 
   private func _wait() {
     #if os(Windows)
-    SleepConditionVariableSRW(condition, lock, INFINITE, 0)
+    unsafe SleepConditionVariableSRW(condition, lock, INFINITE, 0)
     #else
     unsafe pthread_cond_wait(condition, lock)
     #endif

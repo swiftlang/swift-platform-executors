@@ -14,7 +14,8 @@
 @_spi(ExperimentalScheduling) @_spi(ConcurrencyExecutors) @_spi(ExperimentalCustomExecutors) import _Concurrency
 
 #if canImport(WinSDK)
-import WinSDK
+// Public: `MSG` and `PTP_POOL` appear in the public interface.
+public import WinSDK
 #elseif BUILDING_DOCS
 // We define some types here for cases where we don't have the Windows SDK
 // (this is really to make documentation possible, as MSG is used in the
@@ -104,14 +105,14 @@ extension ExecutorJob {
 
   fileprivate var win32ThreadPoolExecutor: UnownedTaskExecutor {
     get {
-      return unsafe withUnsafeExecutorPrivateData {
+      return withUnsafeExecutorPrivateData {
         unsafe $0.withMemoryRebound(to: UnownedTaskExecutor.self) {
           return unsafe $0[0]
         }
       }
     }
     set {
-      unsafe withUnsafeExecutorPrivateData {
+      withUnsafeExecutorPrivateData {
         unsafe $0.withMemoryRebound(to: UnownedTaskExecutor.self) {
           unsafe $0[0] = newValue
         }
@@ -131,7 +132,7 @@ extension ExecutorJob {
   fileprivate var win32TimestampPointer: UnsafeMutablePointer<Win32EventLoopExecutor.Timestamp> {
     get {
       assert(win32TimestampIsIndirect)
-      return unsafe withUnsafeExecutorPrivateData {
+      return withUnsafeExecutorPrivateData {
         unsafe $0.withMemoryRebound(to: UnsafeMutablePointer<Win32EventLoopExecutor.Timestamp>.self) {
           return unsafe $0[0]
         }
@@ -139,7 +140,7 @@ extension ExecutorJob {
     }
     set {
       assert(win32TimestampIsIndirect)
-      unsafe withUnsafeExecutorPrivateData {
+      withUnsafeExecutorPrivateData {
         unsafe $0.withMemoryRebound(to: UnsafeMutablePointer<Win32EventLoopExecutor.Timestamp>.self) {
           unsafe $0[0] = newValue
         }
@@ -150,7 +151,7 @@ extension ExecutorJob {
   fileprivate var win32Timestamp: Win32EventLoopExecutor.Timestamp {
     get {
       guard win32TimestampIsIndirect else {
-        return unsafe withUnsafeExecutorPrivateData {
+        return withUnsafeExecutorPrivateData {
           return unsafe $0.assumingMemoryBound(
             to: Win32EventLoopExecutor.Timestamp.self
           )[0]
@@ -164,7 +165,7 @@ extension ExecutorJob {
         let ptr = unsafe win32TimestampPointer
         unsafe ptr.pointee = newValue
       } else {
-        unsafe withUnsafeExecutorPrivateData {
+        withUnsafeExecutorPrivateData {
           unsafe $0.withMemoryRebound(to: Win32EventLoopExecutor.Timestamp.self) {
             unsafe $0[0] = newValue
           }
@@ -175,12 +176,12 @@ extension ExecutorJob {
 
   fileprivate var win32Sequence: UInt {
     get {
-      return unsafe withUnsafeExecutorPrivateData {
+      return withUnsafeExecutorPrivateData {
         return unsafe $0.assumingMemoryBound(to: UInt.self)[0]
       }
     }
     set {
-      return unsafe withUnsafeExecutorPrivateData {
+      return withUnsafeExecutorPrivateData {
         unsafe $0.withMemoryRebound(to: UInt.self) {
           unsafe $0[0] = newValue
         }
@@ -353,7 +354,7 @@ package final class Win32EventLoopExecutor: SerialExecutor, @unchecked Sendable 
     self.dwThreadId = nil
     self.bShouldStop = Atomic<Bool>(false)
     self.sequence = Atomic<UInt>(0)
-    guard let hEvent = CreateEventW(nil, true, false, nil) else {
+    guard let hEvent = unsafe CreateEventW(nil, true, false, nil) else {
       let dwError = GetLastError()
       fatalError("Unable to create event: \(String(dwError, radix: 16))")
     }
@@ -462,7 +463,7 @@ package final class Win32EventLoopExecutor: SerialExecutor, @unchecked Sendable 
         var msg = unsafe MSG()
 
         while unsafe PeekMessageW(&msg, nil, 0, 0, UINT(PM_REMOVE)) {
-          if msg.message == WM_QUIT {
+          if unsafe msg.message == WM_QUIT {
             // We received WM_QUIT, so exit; note that we re-post the quit
             // message, in case we're nested somehow.  It doesn't matter too
             // much if this is the outermost loop - we'll just quit at that
@@ -733,7 +734,7 @@ public final class Win32ThreadPoolExecutor: TaskExecutor, @unchecked Sendable {
   /// so for CPU-bound programs, you may wish to create a more appropriately
   /// sized pool.
   public convenience init() {
-    self.init(pool: nil)
+    unsafe self.init(pool: nil)
   }
 
   /// Construct a Win32ThreadPoolExecutor.
@@ -756,8 +757,8 @@ public final class Win32ThreadPoolExecutor: TaskExecutor, @unchecked Sendable {
   ///
   public convenience init(poolSize: Int, stackSize: Int? = nil) {
     #if canImport(WinSDK)
-    let pool = CreateThreadpool(nil)
-    SetThreadpoolThreadMaximum(pool, DWORD(poolSize))
+    let pool = unsafe CreateThreadpool(nil)
+    unsafe SetThreadpoolThreadMaximum(pool, DWORD(poolSize))
     if let stackSize {
       precondition(stackSize > 0, "Stack size must be greater than 0")
       // We only want to change how much address space is reserved for the
@@ -774,7 +775,7 @@ public final class Win32ThreadPoolExecutor: TaskExecutor, @unchecked Sendable {
         fatalError("SetThreadpoolStackInformation() failed: error 0x\(String(dwError, radix: 16))")
       }
     }
-    self.init(pool: pool)
+    unsafe self.init(pool: pool)
     #else
     self.init(pool: nil)
     #endif
@@ -860,7 +861,7 @@ public final class Win32ThreadPoolExecutor: TaskExecutor, @unchecked Sendable {
   }
 
   /// Return `self` as a `SchedulingExecutor`.
-  @_spi(ExperimentalScheduling) public var asSchedulingExecutor: SchedulingExecutor? {
+  @_spi(ExperimentalScheduling) public var asSchedulingExecutor: (any SchedulingExecutor)? {
     return self
   }
 }
@@ -946,7 +947,6 @@ private func _runJobFromTimerCallback(
       //  at: clock.now.advanced(by: delay),
       //  tolerance: tolerance
       //)
-      return
     }
 
     unsafe job.win32ThreadPoolExecutor = self.asUnownedTaskExecutor()
