@@ -29,7 +29,7 @@ int CPlatformExecutors_accept4(int socket, struct sockaddr *address, socklen_t *
 
 #endif
 
-#ifndef __wasi__
+#if !defined(__wasi__) && !defined(_WIN32)
 #include <dlfcn.h>
 #endif
 
