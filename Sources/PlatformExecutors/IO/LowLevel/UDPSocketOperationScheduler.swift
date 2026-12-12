@@ -147,15 +147,17 @@ extension UDPSocketOperationScheduler {
   /// - Parameters:
   ///   - socket: The socket to send from.
   ///   - address: The address to send the datagram to.
+  ///   - minimumSize: The number of bytes that the buffer holds at least.
   ///   - body: The closure to invoke with the empty span of a buffer to fill.
   /// - Returns: Whatever is returned by `body`.
   // TODO: This closure should become throwing by adopting EitherError
   public func send<Return: ~Copyable>(
     socket: borrowing UDPSocket,
     to address: SocketAddress,
+    minimumSize: Int,
     body: (inout OutputRawSpan) async -> Return
   ) async throws(IOError) -> Return {
-    var buffer = self.leaseBuffer()
+    var buffer = self.leaseBuffer(minimumSize: minimumSize)
     let result = await buffer.edit(body)
     do throws(IOError) {
       if !buffer.isEmpty {
@@ -191,14 +193,16 @@ extension UDPSocketOperationScheduler {
   ///
   /// - Parameters:
   ///   - socket: The connected socket to write to.
+  ///   - minimumSize: The number of bytes that the buffer holds at least.
   ///   - body: The closure to invoke with the empty span of a buffer to fill.
   /// - Returns: Whatever is returned by `body`.
   // TODO: This closure should become throwing by adopting EitherError
   public func write<Return: ~Copyable>(
     socket: borrowing UDPSocket,
+    minimumSize: Int,
     body: (inout OutputRawSpan) async -> Return
   ) async throws(IOError) -> Return {
-    var buffer = self.leaseBuffer()
+    var buffer = self.leaseBuffer(minimumSize: minimumSize)
     let result = await buffer.edit(body)
     do throws(IOError) {
       if !buffer.isEmpty {

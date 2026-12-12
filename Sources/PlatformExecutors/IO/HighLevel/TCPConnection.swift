@@ -147,20 +147,28 @@ public struct TCPConnection: ~Copyable, Sendable {
 
   /// Writes the bytes that the given closure produces to the socket, using a buffer that the platform provides.
   ///
-  /// - Parameter body: The closure to invoke with the buffer to fill.
+  /// - Parameters:
+  ///   - minimumSize: The number of bytes that the buffer holds at least.
+  ///   - body: The closure to invoke with the buffer to fill.
   /// - Returns: Whatever is returned by `body`.
   public mutating func write<Return: ~Copyable>(
+    minimumSize: Int,
     _ body: (inout OutputRawSpan) -> Return
   ) async throws(IOError) -> Return {
-    try await Self.write(connection: self.connection, on: self.scheduler, body)
+    try await Self.write(connection: self.connection, on: self.scheduler, minimumSize: minimumSize, body)
   }
 
   private static func write<Scheduler: TCPSocketOperationScheduler, Return: ~Copyable>(
     connection: (any Sendable)?,
     on scheduler: Scheduler,
+    minimumSize: Int,
     _ body: (inout OutputRawSpan) -> Return
   ) async throws(IOError) -> Return {
-    try await scheduler.write(connection: Self.connection(connection, of: scheduler), body: body)
+    try await scheduler.write(
+      connection: Self.connection(connection, of: scheduler),
+      minimumSize: minimumSize,
+      body: body
+    )
   }
 
   private static func write<Scheduler: TCPSocketOperationScheduler>(
@@ -306,12 +314,15 @@ extension TCPConnection {
     /// Writes the bytes that the given closure produces to the socket, using a buffer that the platform
     /// provides.
     ///
-    /// - Parameter body: The closure to invoke with the buffer to fill.
+    /// - Parameters:
+    ///   - minimumSize: The number of bytes that the buffer holds at least.
+    ///   - body: The closure to invoke with the buffer to fill.
     /// - Returns: Whatever is returned by `body`.
     public mutating func write<Return: ~Copyable>(
+      minimumSize: Int,
       _ body: (inout OutputRawSpan) -> Return
     ) async throws(IOError) -> Return {
-      try await TCPConnection.write(connection: self.connection, on: self.scheduler, body)
+      try await TCPConnection.write(connection: self.connection, on: self.scheduler, minimumSize: minimumSize, body)
     }
 
     /// Shuts down the write direction of the socket.

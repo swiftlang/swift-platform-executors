@@ -500,14 +500,14 @@ struct TCPSocketTests {
         try await withThrowingTaskGroup { group in
           group.addTask {
             var client = try await TCPConnection.connect(to: address)
-            try await client.write { span in span.append(bytes: request) }
+            try await client.write(minimumSize: request.count) { span in span.append(bytes: request) }
             #expect(try await client.readBytes() == response)
             try await client.close()
           }
 
           var server = try await listener.accept()
           #expect(try await server.readBytes() == request)
-          try await server.write { span in span.append(bytes: response) }
+          try await server.write(minimumSize: response.count) { span in span.append(bytes: response) }
           try await server.close()
           try await group.waitForAll()
         }
@@ -557,7 +557,7 @@ struct TCPSocketTests {
     try await PThreadExecutor.withExecutor(name: "TCPSocketTest", ioBackend: ioBackend) { executor in
       try await withOperationScheduler(executor) {
         try await Self.withConnectedPair { client, server in
-          try await client.write { span in span.append(bytes: [1, 2, 3, 4]) }
+          try await client.write(minimumSize: 4) { span in span.append(bytes: [1, 2, 3, 4]) }
           var buffer = try await server.read()
           #expect(buffer.count == 4)
           #expect(buffer.bytes.byteCount == 4)
@@ -594,7 +594,7 @@ struct TCPSocketTests {
         try await withThrowingTaskGroup { group in
           group.addTask {
             var client = try await TCPConnection.connect(to: address)
-            try await client.write { span in span.append(bytes: payload) }
+            try await client.write(minimumSize: payload.count) { span in span.append(bytes: payload) }
             try await client.shutdown(.write)
             try await client.close()
           }
@@ -611,7 +611,7 @@ struct TCPSocketTests {
         var sender = try await TCPConnection.connect(to: defaultsListener.localAddress)
         var receiver = try await defaultsListener.accept()
         try await defaultsListener.close()
-        try await sender.write { span in span.append(bytes: [5, 6, 7]) }
+        try await sender.write(minimumSize: 3) { span in span.append(bytes: [5, 6, 7]) }
         let received = try await receiver.read()
         #expect(received.count == 3)
         received.return()
@@ -734,11 +734,11 @@ extension TCPConnection {
     try await self.read { span in span.bytesArray() }
   }
 
-  /// Writes all bytes, in as many writes with buffers that the platform provides as it takes.
-  fileprivate mutating func writeAll(_ bytes: [UInt8]) async throws(IOError) {
+  /// Writes all bytes, in writes of at most a chunk with buffers that the platform provides.
+  fileprivate mutating func writeAll(_ bytes: [UInt8], chunkSize: Int = 4096) async throws(IOError) {
     var offset = 0
     while offset < bytes.count {
-      offset += try await self.write { span in
+      offset += try await self.write(minimumSize: min(chunkSize, bytes.count - offset)) { span in
         let count = min(span.freeCapacity, bytes.count - offset)
         span.append(bytes: Array(bytes[offset..<(offset + count)]))
         return count
@@ -792,8 +792,8 @@ private final class ForwardingTCPScheduler: TCPSocketOperationScheduler {
     try await self.executor.write(connection: connection, from: buffer)
   }
 
-  func leaseBuffer() -> LeasedBuffer {
-    self.executor.leaseBuffer()
+  func leaseBuffer(minimumSize: Int) -> LeasedBuffer {
+    self.executor.leaseBuffer(minimumSize: minimumSize)
   }
 
   func read(connection: borrowing TCPConnection) async throws(IOError) -> LeasedBuffer {

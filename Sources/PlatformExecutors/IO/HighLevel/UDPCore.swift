@@ -167,9 +167,15 @@ struct UDPCore: ~Copyable, Sendable {
     to address: SocketAddress,
     socket: (any Sendable)?,
     on scheduler: Scheduler,
+    minimumSize: Int,
     _ body: (inout OutputRawSpan) -> Return
   ) async throws(IOError) -> Return {
-    try await scheduler.send(socket: Self.socket(socket, of: scheduler), to: address, body: body)
+    try await scheduler.send(
+      socket: Self.socket(socket, of: scheduler),
+      to: address,
+      minimumSize: minimumSize,
+      body: body
+    )
   }
 
   static func read<Scheduler: UDPSocketOperationScheduler, Return: ~Copyable>(
@@ -183,9 +189,10 @@ struct UDPCore: ~Copyable, Sendable {
   static func write<Scheduler: UDPSocketOperationScheduler, Return: ~Copyable>(
     socket: (any Sendable)?,
     on scheduler: Scheduler,
+    minimumSize: Int,
     _ body: (inout OutputRawSpan) -> Return
   ) async throws(IOError) -> Return {
-    try await scheduler.write(socket: Self.socket(socket, of: scheduler), body: body)
+    try await scheduler.write(socket: Self.socket(socket, of: scheduler), minimumSize: minimumSize, body: body)
   }
 
   static func receive<Scheduler: UDPSocketOperationScheduler>(

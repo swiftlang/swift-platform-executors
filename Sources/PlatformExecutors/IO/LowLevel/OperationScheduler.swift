@@ -22,8 +22,9 @@
 public protocol OperationScheduler: AnyObject, Sendable {
   /// Leases out an empty buffer of the scheduler.
   ///
+  /// - Parameter minimumSize: The number of bytes that the buffer holds at least.
   /// - Returns: An empty buffer.
   // TODO: Revisit if this should belong here or onto a `BufferPool` protocol.
-  func leaseBuffer() -> LeasedBuffer
+  func leaseBuffer(minimumSize: Int) -> LeasedBuffer
 }
 #endif

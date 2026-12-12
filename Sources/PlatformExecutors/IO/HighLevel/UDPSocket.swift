@@ -102,14 +102,22 @@ public struct UDPSocket: ~Copyable, Sendable {
   ///
   /// - Parameters:
   ///   - address: The address to send the datagram to.
+  ///   - minimumSize: The number of bytes that the buffer holds at least.
   ///   - body: The closure to invoke with the buffer to fill.
   /// - Returns: Whatever is returned by `body`.
   @discardableResult
   public mutating func send<Return: ~Copyable>(
     to address: SocketAddress,
+    minimumSize: Int,
     _ body: (inout OutputRawSpan) -> Return
   ) async throws(IOError) -> Return {
-    try await UDPCore.send(to: address, socket: self.core.socket, on: self.core.scheduler, body)
+    try await UDPCore.send(
+      to: address,
+      socket: self.core.socket,
+      on: self.core.scheduler,
+      minimumSize: minimumSize,
+      body
+    )
   }
 
   /// Connects the socket to the given address, so that it only exchanges datagrams with that peer.
@@ -202,14 +210,16 @@ extension UDPSocket {
     ///
     /// - Parameters:
     ///   - address: The address to send the datagram to.
+    ///   - minimumSize: The number of bytes that the buffer holds at least.
     ///   - body: The closure to invoke with the buffer to fill.
     /// - Returns: Whatever is returned by `body`.
     @discardableResult
     public mutating func send<Return: ~Copyable>(
       to address: SocketAddress,
+      minimumSize: Int,
       _ body: (inout OutputRawSpan) -> Return
     ) async throws(IOError) -> Return {
-      try await UDPCore.send(to: address, socket: self.socket, on: self.scheduler, body)
+      try await UDPCore.send(to: address, socket: self.socket, on: self.scheduler, minimumSize: minimumSize, body)
     }
   }
 
