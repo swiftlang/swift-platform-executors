@@ -128,17 +128,6 @@ size_t CPlatformExecutors_pthread_current_stack_size(void) {
 
 #endif // !defined(_WIN32)
 
-// Dispatch executor support (Darwin only)
-#ifdef __APPLE__
-
-#include <dispatch/dispatch.h>
-
-void CPlatformExecutors_dispatchMain(void) {
-    dispatch_main();
-}
-
-#endif // __has_include(<dispatch/dispatch.h>)
-
 // wasm32-unknown-wasip1-threads support
 #ifdef __wasi__
 

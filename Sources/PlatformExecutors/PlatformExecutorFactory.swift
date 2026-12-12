@@ -58,6 +58,58 @@
 }
 #elseif canImport(Darwin)
 /// Provides a reasonable default executor factory for your platform.
+///
+/// The executors run the main run loop of CoreFoundation if the process loaded
+/// CoreFoundation. Otherwise they run the main queue of Dispatch.
+@available(macOS 9999, iOS 9999, watchOS 9999, tvOS 9999, visionOS 9999, *)
+@_spi(ExperimentalCustomExecutors) public struct PlatformExecutorFactory: ExecutorFactory {
+  @_spi(ExperimentalCustomExecutors) public static let mainExecutor: any MainExecutor =
+    CoreFoundation.isPresent ? CFMainExecutor() : DispatchMainExecutor()
+  public static let defaultExecutor: any TaskExecutor =
+    CoreFoundation.isPresent ? CFTaskExecutor() : DispatchGlobalTaskExecutor()
+
+  /// Creates a new platform-native task executor.
+  ///
+  /// - Parameters:
+  ///   - name: The base name for the executor.
+  ///   - poolSize: The suggested number internal executors in the pool. Must be greater than 0.
+  ///   Defaults to `nil` which uses a reasonable platform default.
+  ///   - body: A closure that gets access to the task executor for the duration of the closure.
+  public nonisolated(nonsending) static func withTaskExecutor<Return, Failure: Error>(
+    name: String,
+    poolSize: Int? = nil,
+    body: (PlatformTaskExecutor) async throws(Failure) -> Return
+  ) async throws(Failure) -> Return {
+    let platformExecutor = PlatformTaskExecutor()
+    unsafe platformExecutor.executor = unsafe DispatchTaskExecutor(
+      name: name,
+      taskExecutor: platformExecutor.asUnownedTaskExecutor()
+    )
+    return try await body(platformExecutor)
+  }
+
+  /// Creates a new platform-native serial executor .
+  ///
+  /// - Parameters:
+  ///   - name: The base name for the executor.
+  ///   - body: A closure that gets access to the serial executor for the duration of the closure.
+  public nonisolated(nonsending) static func withSerialExecutor<Return, Failure: Error>(
+    name: String,
+    body: (PlatformSerialExecutor) async throws(Failure) -> Return
+  ) async throws(Failure) -> Return {
+    let platformExecutor = PlatformSerialExecutor()
+    unsafe platformExecutor.executor = unsafe DispatchSerialExecutor(
+      name: name,
+      serialExecutor: platformExecutor.asUnownedSerialExecutor()
+    )
+    return try await body(platformExecutor)
+  }
+}
+
+#elseif os(OpenBSD)
+/// Provides a reasonable default executor factory for your platform.
+///
+/// As in the runtime, the main and the default executor are the Dispatch executors.
 @available(macOS 9999, iOS 9999, watchOS 9999, tvOS 9999, visionOS 9999, *)
 @_spi(ExperimentalCustomExecutors) public struct PlatformExecutorFactory: ExecutorFactory {
   @_spi(ExperimentalCustomExecutors) public static let mainExecutor: any MainExecutor = DispatchMainExecutor()
@@ -189,7 +241,7 @@ import Foundation
     }
   }
 }
-#elseif os(WASI)
+#elseif os(WASI) && _runtime(_multithreaded)
 import WASILibc
 
 /// Provides a reasonable default executor factory for `wasm32-unknown-wasip1-threads`.
@@ -263,6 +315,21 @@ import WASILibc
     }
   }
 }
+#elseif !_runtime(_multithreaded)
+/// Provides the executor factory of a runtime without threads.
+@available(macOS 9999, iOS 9999, watchOS 9999, tvOS 9999, visionOS 9999, *)
+@_spi(ExperimentalCustomExecutors) public struct PlatformExecutorFactory: ExecutorFactory {
+  static let executor = CooperativeExecutor()
+  @_spi(ExperimentalCustomExecutors) public static var mainExecutor: any MainExecutor { executor }
+  public static var defaultExecutor: any TaskExecutor { executor }
+}
 #else
-typealias PlatformExecutorFactory = _Concurrency.PlatformExecutorFactory
+/// Provides the executor factory of a platform that has no executor implementation in this package.
+///
+/// The executors trap when a job is enqueued or the main executor runs.
+@available(macOS 9999, iOS 9999, watchOS 9999, tvOS 9999, visionOS 9999, *)
+@_spi(ExperimentalCustomExecutors) public struct PlatformExecutorFactory: ExecutorFactory {
+  @_spi(ExperimentalCustomExecutors) public static let mainExecutor: any MainExecutor = UnimplementedMainExecutor()
+  public static let defaultExecutor: any TaskExecutor = UnimplementedTaskExecutor()
+}
 #endif

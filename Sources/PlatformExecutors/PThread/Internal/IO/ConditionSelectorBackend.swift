@@ -10,7 +10,7 @@
 //
 //===----------------------------------------------------------------------===//
 
-#if os(WASI)
+#if os(WASI) && _runtime(_multithreaded)
 import CPlatformExecutors
 import WASILibc
 import wasi_pthread
