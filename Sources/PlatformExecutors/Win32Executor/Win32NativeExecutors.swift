@@ -947,7 +947,6 @@ private func _runJobFromTimerCallback(
       //  at: clock.now.advanced(by: delay),
       //  tolerance: tolerance
       //)
-      return
     }
 
     unsafe job.win32ThreadPoolExecutor = self.asUnownedTaskExecutor()
