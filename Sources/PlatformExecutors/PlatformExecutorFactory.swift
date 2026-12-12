@@ -35,9 +35,9 @@
   ) async throws(Failure) -> Return {
     let platformExecutor = PlatformTaskExecutor()
     if let poolSize {
-      platformExecutor.executor = Win32ThreadPoolExecutor(poolSize: poolSize)
+      unsafe platformExecutor.executor = Win32ThreadPoolExecutor(poolSize: poolSize)
     } else {
-      platformExecutor.executor = Win32ThreadPoolExecutor()
+      unsafe platformExecutor.executor = Win32ThreadPoolExecutor()
     }
     return try await body(platformExecutor)
   }
@@ -52,7 +52,7 @@
     body: (PlatformSerialExecutor) async throws(Failure) -> Return
   ) async throws(Failure) -> Return {
     let platformExecutor = PlatformSerialExecutor()
-    platformExecutor.executor = Win32ThreadPoolExecutor(poolSize: 1)
+    unsafe platformExecutor.executor = Win32ThreadPoolExecutor(poolSize: 1)
     return try await body(platformExecutor)
   }
 }
