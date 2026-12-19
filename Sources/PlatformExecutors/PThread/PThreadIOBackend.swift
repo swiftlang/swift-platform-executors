@@ -10,7 +10,7 @@
 //
 //===----------------------------------------------------------------------===//
 
-#if os(Linux) || os(Android) || os(FreeBSD) || canImport(Darwin) || os(WASI)
+#if os(Linux) || os(Android) || os(FreeBSD) || canImport(Darwin) || (os(WASI) && _runtime(_multithreaded))
 /// The mechanism that the threads of a PThread based executor wait for events and perform their I/O with.
 public struct PThreadIOBackend: Sendable, Hashable, CustomStringConvertible {
   /// The mechanisms that a configuration can select.

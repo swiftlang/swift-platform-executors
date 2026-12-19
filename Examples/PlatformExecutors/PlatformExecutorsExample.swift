@@ -31,7 +31,8 @@ struct Example {
     await self.runGroup(executor: nil)
     await self.runSleeps(executor: nil)
 
-    // Platform executors
+    // Platform executors, which need threads
+    #if !os(WASI) || _runtime(_multithreaded)
     await PlatformExecutorFactory.withTaskExecutor(name: "PlatformTask") { executor in
       await self.run(executor: executor)
       await self.runSleeps(executor: executor)
@@ -39,6 +40,7 @@ struct Example {
     await PlatformExecutorFactory.withSerialExecutor(name: "PlatformSerial") { executor in
       await Run(executor: executor).run()
     }
+    #endif
 
     // DispatchQueue based executors
     #if canImport(Darwin)  // Gated by Darwin because the conformances only exist on Darwin

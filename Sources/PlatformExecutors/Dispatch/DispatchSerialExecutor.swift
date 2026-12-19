@@ -10,7 +10,7 @@
 //
 //===----------------------------------------------------------------------===//
 
-#if canImport(Darwin)
+#if canImport(Darwin) || ((os(Linux) || os(Android) || os(FreeBSD) || os(OpenBSD) || os(Windows)) && canImport(Dispatch))
 @_spi(ExperimentalScheduling) @_spi(ConcurrencyExecutors) @_spi(ExperimentalCustomExecutors) import _Concurrency
 import Dispatch
 
@@ -19,19 +19,17 @@ import Dispatch
 @available(macOS 9999, iOS 9999, watchOS 9999, tvOS 9999, visionOS 9999, *)
 @safe
 package final class DispatchSerialExecutor: SerialExecutor, @unchecked Sendable {
-  private let queue: DispatchQueue
+  private let queue: OwnedDispatchQueue
   private let serialExecutor: UnownedSerialExecutor
 
   package init(name: String, serialExecutor: UnownedSerialExecutor) {
-    self.queue = DispatchQueue(label: name)
+    self.queue = OwnedDispatchQueue(label: name, concurrent: false)
     unsafe self.serialExecutor = unsafe serialExecutor
   }
 
+  /// Passes the job to `dispatch_async_f`. The job runs isolated to the serial executor of the initializer.
   package func enqueue(_ job: consuming ExecutorJob) {
-    let job = UnownedJob(job)
-    self.queue.async {
-      unsafe job.runSynchronously(on: self.serialExecutor)
-    }
+    unsafe _dispatchEnqueue(UnownedJob(job), on: self.queue.queue, runningOn: self.serialExecutor)
   }
 }
 

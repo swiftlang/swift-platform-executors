@@ -70,9 +70,10 @@ import PlatformExecutors
 typealias DefaultExecutorFactory = PlatformExecutorFactory
 ```
 
-Be aware that if you take advantage of this option, the Dispatch main
-queue will not be processed, so anything that relies explicitly on
-`Dispatch.main` will not work.
+On Apple platforms the factory uses the Dispatch main queue or the main run loop
+of CoreFoundation. On the other platforms, if you take advantage of this option,
+the Dispatch main queue will not be processed, so anything that relies
+explicitly on `Dispatch.main` will not work.
 
 The pthread executors (`PThreadMainExecutor`, `PThreadExecutor`,
 `PThreadPoolExecutor`) are the platform executors on Linux, Apple platforms
