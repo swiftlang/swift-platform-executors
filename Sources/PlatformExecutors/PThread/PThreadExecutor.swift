@@ -132,11 +132,17 @@ package final class PThreadExecutor: TaskExecutor, @unchecked Sendable {
     fileprivate var _inFlightIOOperations = RigidDictionary<IOOperationID, Resumption>(
       capacity: IOOperation.reservedCapacity
     )
+
+    /// The buffers that the executor lends out.
+    fileprivate var _bufferPools: BufferPools
     #endif
 
     fileprivate init(_nextExecutedJobs: consuming ContiguousArray<UnownedJob>, ioBackend: PThreadIOBackend) {
       self._backend = Backend(ioBackend)
       self._nextExecutedJobs = _nextExecutedJobs
+      #if ExperimentalIO && !os(WASI)
+      self._bufferPools = self._backend.bufferPools(ioBackend.providedBuffers)
+      #endif
     }
   }
 
@@ -222,6 +228,18 @@ package final class PThreadExecutor: TaskExecutor, @unchecked Sendable {
       yield &self._threadBoundState._inFlightIOOperations
     }
   }
+
+  /// The buffers that the executor lends out.
+  internal var bufferPools: BufferPools {
+    _read {
+      assert(self.onExecutor)
+      yield self._threadBoundState._bufferPools
+    }
+    _modify {
+      assert(self.onExecutor)
+      yield &self._threadBoundState._bufferPools
+    }
+  }
   #endif
 
   /// The inbox that other threads put jobs into without taking a lock.
@@ -251,6 +269,9 @@ package final class PThreadExecutor: TaskExecutor, @unchecked Sendable {
   #if ExperimentalIO && !os(WASI)
   /// The identity of the next submitted operation.
   private let _nextOperationID = Atomic<UInt>(1)
+
+  /// Allocates the write buffers that threads other than the executor's lease.
+  package let writeBufferAllocator: BufferAllocator
   #endif
 
   /// The amount of jobs to process in a single executor tick.
@@ -399,6 +420,9 @@ package final class PThreadExecutor: TaskExecutor, @unchecked Sendable {
       ioBackend: ioBackend
     )
     self.wakeupHandle = self._threadBoundState._backend.wakeupHandle
+    #if ExperimentalIO && !os(WASI)
+    self.writeBufferAllocator = self._threadBoundState._bufferPools.write.allocator
+    #endif
   }
 
   deinit {
@@ -576,6 +600,9 @@ package final class PThreadExecutor: TaskExecutor, @unchecked Sendable {
     // Setting up the thread local so that a pool can identify if an enqueue belongs to its pool.
     unsafe PThread.setCurrentExecutor(UnsafeRawPointer(Unmanaged.passUnretained(self).toOpaque()))
     defer { unsafe PThread.setCurrentExecutor(nil) }
+    // Buffers that are returned after the thread ends are freed by whoever returns them.
+    self.bufferPools.activate()
+    defer { self.bufferPools.close() }
     #endif
     self.assertOnExecutor()
 
@@ -625,6 +652,8 @@ package final class PThreadExecutor: TaskExecutor, @unchecked Sendable {
         }
         resumption.resume(with: result, using: continuationResumer)
       }
+
+      self.bufferPools.reclaimReturnedBuffers()
       #endif
       completions.removeAll(keepingCapacity: true)
       #endif

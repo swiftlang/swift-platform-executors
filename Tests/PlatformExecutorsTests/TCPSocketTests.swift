@@ -641,6 +641,115 @@ struct TCPSocketTests {
     try await server.close()
     return try result.get()
   }
+
+  @Test(arguments: PThreadIOBackend.tested)
+  @available(anyAppleOS 27.0, *)
+  func writeBuffersAreRecycledAndAnEmptyWriteSendsNothing(ioBackend: PThreadIOBackend) async throws {
+    try await PThreadExecutor.withExecutor(name: "TCPSocketTest", ioBackend: Self.small(ioBackend)) { executor in
+      // The writes run on the executor's thread, which is the only one that leases from the pool.
+      try await withTaskExecutorPreference(executor) {
+        try await withOperationScheduler(executor) {
+          try await Self.withConnectedPair { client, server in
+            for round in 0..<32 {
+              try await client.write(minimumSize: 0) { _ in }
+              let message = Array("write \(round)".utf8)
+              try await client.write(minimumSize: message.count) { span in span.append(bytes: message) }
+              #expect(try await server.read(count: 1024) == message)
+            }
+          }
+        }
+        // A pool that didn't reuse the buffer would keep a second one.
+        #expect(executor.freeBufferCounts().write == 1)
+      }
+    }
+  }
+
+  @Test(arguments: PThreadIOBackend.tested)
+  @available(anyAppleOS 27.0, *)
+  func moreWritersThanRetainedWriteBuffersAllWrite(ioBackend: PThreadIOBackend) async throws {
+    let writers = 6
+    try await PThreadExecutor.withExecutor(
+      name: "TCPSocketTest",
+      ioBackend: Self.small(ioBackend, retainedBufferCount: 1)
+    ) { executor in
+      try await withOperationScheduler(executor) {
+        // A writer keeps its buffer until the peer reads, so more writers than retained buffers make the pool allocate.
+        let payload = (0..<256).map { UInt8(truncatingIfNeeded: $0) }
+        try await withThrowingTaskGroup(of: Void.self) { group in
+          let listener = try await TCPListener.bind(to: Self.loopback)
+          let address = try listener.localAddress
+          var servers = UniqueArray<TCPConnection>()
+          for _ in 0..<writers {
+            var clientBox: TCPConnection? = try await TCPConnection.connect(to: address)
+            servers.append(try await listener.accept())
+            group.addTask {
+              var client = clientBox.take()!
+              try await client.writeAll(payload)
+              try await client.close()
+            }
+          }
+          for index in 0..<servers.count {
+            #expect(try await servers[index].readUntilEndOfStream() == payload)
+          }
+          while !servers.isEmpty {
+            try await servers.removeLast().close()
+          }
+          try await listener.close()
+          try await group.waitForAll()
+        }
+      }
+    }
+  }
+
+  @Test(arguments: PThreadIOBackend.tested)
+  @available(anyAppleOS 27.0, *)
+  func aFailedWriteStillReturnsTheBuffer(ioBackend: PThreadIOBackend) async throws {
+    try await PThreadExecutor.withExecutor(name: "TCPSocketTest", ioBackend: Self.small(ioBackend)) { executor in
+      try await withOperationScheduler(executor) {
+        let listener = try await TCPListener.bind(to: Self.loopback)
+        var client = try await TCPConnection.connect(to: listener.localAddress)
+        let server = try await listener.accept()
+        try await listener.close()
+        // The peer is gone, so writing fails once the reset arrives. A buffer that is not returned would trap.
+        try await server.close()
+
+        // How soon the reset arrives depends on the load of the machine, so this writes until a few writes failed.
+        var failures = 0
+        var attempts = 0
+        while failures < 4 && attempts < 10_000 {
+          attempts += 1
+          do {
+            try await client.write(minimumSize: 200) { span in span.append(bytes: Array(repeating: 1, count: 200)) }
+          } catch {
+            failures += 1
+          }
+        }
+        #expect(failures == 4)
+        try await client.close()
+      }
+    }
+  }
+
+  /// A configuration with small buffers of one size, of which the pools keep few.
+  @available(anyAppleOS 27.0, *)
+  private static func small(
+    _ ioBackend: PThreadIOBackend,
+    bufferSize: Int = 256,
+    retainedBufferCount: Int = 2
+  ) -> PThreadIOBackend {
+    let pool = PThreadIOBackend.ProvidedBuffers.Pool(
+      minimumBufferSize: bufferSize,
+      maximumBufferSize: bufferSize,
+      retainedByteCount: bufferSize * retainedBufferCount
+    )
+    var ioBackend = ioBackend
+    ioBackend.providedBuffers = .init(receive: pool, write: pool, file: pool)
+    return ioBackend
+  }
+}
+
+@available(anyAppleOS 27.0, *)
+extension TCPConnection {
 }
 
 @available(anyAppleOS 27.0, *)

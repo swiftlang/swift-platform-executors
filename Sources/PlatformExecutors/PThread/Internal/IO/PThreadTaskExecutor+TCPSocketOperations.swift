@@ -46,11 +46,11 @@ extension PThreadTaskExecutor: TCPSocketOperationScheduler {
     try await self.current().write(connection: connection, from: buffer)
   }
 
-  // TODO: Implement the operations that lease buffers.
   public func leaseBuffer(minimumSize: Int) -> LeasedBuffer {
-    fatalError("Leasing buffers is not implemented yet")
+    self.current().leaseBuffer(minimumSize: minimumSize)
   }
 
+  // TODO: Implement the operations that lease buffers.
   public func read(connection: borrowing TCPConnection) async throws(IOError) -> LeasedBuffer {
     fatalError("Leasing buffers is not implemented yet")
   }
