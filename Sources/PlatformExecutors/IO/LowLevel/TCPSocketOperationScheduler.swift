@@ -80,7 +80,7 @@ public protocol TCPSocketOperationScheduler<TCPListener, TCPConnection>: Operati
   /// - Parameter connection: The socket to read from.
   /// - Returns: The buffer with the bytes that were read, which the caller has to return. It holds no bytes if the
   ///   peer closed its side of the connection.
-  func read(connection: borrowing TCPConnection) async throws(IOError) -> LeasedBuffer
+  func read(connection: inout TCPConnection) async throws(IOError) -> LeasedBuffer
 
   /// Shuts down one or both directions of a socket.
   ///
@@ -135,10 +135,10 @@ extension TCPSocketOperationScheduler {
   /// - Returns: Whatever is returned by `body`.
   // TODO: This closure should become throwing by adopting EitherError
   public func read<Return: ~Copyable>(
-    connection: borrowing TCPConnection,
+    connection: inout TCPConnection,
     body: (inout OutputRawSpan) async -> Return
   ) async throws(IOError) -> Return {
-    var buffer = try await self.read(connection: connection)
+    var buffer = try await self.read(connection: &connection)
     let result = await buffer.edit(body)
     buffer.return()
     return result

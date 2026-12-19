@@ -69,6 +69,24 @@ struct LeasedBufferTests {
       buffer.return()
     }
   }
+
+  @Test
+  @available(anyAppleOS 27.0, *)
+  func anEditThatThrowsKeepsTheBytesItAppended() {
+    var buffer = unsafe LeasedBuffer(
+      adopting: .allocate(byteCount: 16, alignment: 16),
+      initializedCount: 0,
+      release: { memory in unsafe memory.deallocate() }
+    )
+    #expect(throws: IOError(code: .cancelled)) {
+      try buffer.edit { span throws(IOError) in
+        span.append(bytes: [1, 2])
+        throw IOError(code: .cancelled)
+      }
+    }
+    #expect(buffer.count == 2)
+    buffer.return()
+  }
 }
 #endif
 #endif
