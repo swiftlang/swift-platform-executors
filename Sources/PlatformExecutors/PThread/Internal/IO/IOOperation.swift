@@ -68,6 +68,10 @@ enum IOOperation {
   /// Writes the given buffer to the given offset of a file.
   case writeFile(file: CInt, buffer: UnsafeRawBufferPointer, offset: Int64)
 
+  /// Waits until a socket is readable without reading from it, so that a read can pick its buffer once there is
+  /// something to read.
+  case waitReadable(socket: CInt)
+
   /// The file descriptor that this operation is performed on.
   var fileDescriptor: CInt {
     switch unsafe self {
@@ -82,6 +86,7 @@ enum IOOperation {
       .write(let fileDescriptor, _),
       .sendMessage(let fileDescriptor, _),
       .receiveMessage(let fileDescriptor, _),
+      .waitReadable(let fileDescriptor),
       .shutdown(let fileDescriptor, _),
       .close(let fileDescriptor):
       return fileDescriptor
