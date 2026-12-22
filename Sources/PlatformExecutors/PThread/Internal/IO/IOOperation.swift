@@ -11,7 +11,7 @@
 //===----------------------------------------------------------------------===//
 
 #if ExperimentalIO
-#if os(Linux) || os(Android) || os(FreeBSD) || canImport(Darwin) || os(WASI)
+#if os(Linux) || os(Android) || os(FreeBSD) || canImport(Darwin) || (os(WASI) && _runtime(_multithreaded))
 #if canImport(Glibc)
 import Glibc
 #elseif canImport(Musl)
