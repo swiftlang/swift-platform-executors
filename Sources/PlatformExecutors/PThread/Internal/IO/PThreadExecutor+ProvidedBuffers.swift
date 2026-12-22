@@ -27,6 +27,16 @@ extension PThreadExecutor {
     return self.bufferPools.leaseWriteBuffer(minimumCapacity: capacity)
   }
 
+  /// Lends out an empty buffer of at least the capacity for one chunk of a file read or write.
+  ///
+  /// Any thread can call this. Off the executor's thread the buffer is new, and the pool adopts it when it's returned.
+  package func acquireFileBuffer(capacity: Int) -> LeasedBuffer {
+    guard self.onExecutor else {
+      return self.fileBufferAllocator.allocate(minimumCapacity: capacity)
+    }
+    return self.bufferPools.leaseFileBuffer(capacity: capacity)
+  }
+
   /// Lends out an empty buffer of at least the capacity for a socket receive.
   ///
   /// Any thread can call this. Off the executor's thread the buffer is new, and the pool adopts it when it's returned.

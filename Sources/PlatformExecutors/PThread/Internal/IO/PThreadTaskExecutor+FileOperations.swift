@@ -88,9 +88,25 @@ extension PThreadTaskExecutor: FileOperationScheduler {
     return try IOError.checkingWriteProgress(count, bufferCount: bytes.count)
   }
 
-  // TODO: Implement the operations that lease buffers.
-  public func read(file: borrowing FileHandle, at offset: Int64) async throws(IOError) -> LeasedBuffer {
-    fatalError("Leasing buffers is not implemented yet")
+  public func read(
+    file: borrowing FileHandle,
+    at offset: Int64
+  ) async throws(IOError) -> LeasedBuffer {
+    let executor = self.current()
+    // TODO: This shouldn't be necessary when edit uses an @once closure.
+    let file = copy file
+    var buffer = executor.acquireFileBuffer(
+      capacity: executor.fileBufferAllocator.sizeClasses.largestSize
+    )
+    do throws(IOError) {
+      _ = try await buffer.edit { span async throws(IOError) in
+        try await self.read(file: file, into: &span, at: offset)
+      }
+    } catch {
+      buffer.return()
+      throw error
+    }
+    return buffer
   }
 
   public func close(file: consuming FileHandle) async throws(IOError) {

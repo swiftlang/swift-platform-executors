@@ -275,6 +275,9 @@ package final class PThreadExecutor: TaskExecutor, @unchecked Sendable {
 
   /// Allocates the write buffers that threads other than the executor's lease.
   package let writeBufferAllocator: BufferAllocator
+
+  /// Allocates the file buffers that threads other than the executor's lease.
+  package let fileBufferAllocator: BufferAllocator
   #endif
 
   /// The amount of jobs to process in a single executor tick.
@@ -426,6 +429,7 @@ package final class PThreadExecutor: TaskExecutor, @unchecked Sendable {
     #if ExperimentalIO && !os(WASI)
     self.receiveBufferAllocator = self._threadBoundState._bufferPools.receive.allocator
     self.writeBufferAllocator = self._threadBoundState._bufferPools.write.allocator
+    self.fileBufferAllocator = self._threadBoundState._bufferPools.file.allocator
     #endif
   }
 

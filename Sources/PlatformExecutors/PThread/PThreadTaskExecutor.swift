@@ -241,6 +241,11 @@ public final class PThreadTaskExecutor: TaskExecutor {
   }
 
   #if ExperimentalIO && !os(WASI)
+  /// Used for testing the free buffers.
+  package func freeBufferCounts() -> (receive: Int, write: Int, file: Int) {
+    self.current().freeBufferCounts()
+  }
+
   /// Returns the executor of the pool that the calling thread runs, or the next
   /// one if the calling thread is not one of the pool.
   internal func current() -> PThreadExecutor {
