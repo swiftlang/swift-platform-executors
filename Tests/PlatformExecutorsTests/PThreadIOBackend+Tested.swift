@@ -10,7 +10,7 @@
 //
 //===----------------------------------------------------------------------===//
 
-#if os(Linux) || os(FreeBSD) || canImport(Darwin)
+#if os(Linux) || os(Android) || os(FreeBSD) || canImport(Darwin)
 
 @_spi(ExperimentalScheduling) @_spi(ConcurrencyExecutors) @_spi(ExperimentalCustomExecutors) import PlatformExecutors
 
@@ -19,7 +19,7 @@ extension PThreadIOBackend {
   static let tested: [PThreadIOBackend] = {
     #if canImport(Darwin)
     let backends: [PThreadIOBackend] = [.kqueue]
-    #elseif canImport(Glibc)
+    #elseif canImport(Glibc) || canImport(Android)
     var backends: [PThreadIOBackend] = [.epoll]
     #if ExperimentalIOUring
     do {
