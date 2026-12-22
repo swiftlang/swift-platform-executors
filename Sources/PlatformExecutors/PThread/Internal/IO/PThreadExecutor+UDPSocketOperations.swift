@@ -199,13 +199,49 @@ extension PThreadExecutor: UDPSocketOperationScheduler {
     }
   }
 
-  // TODO: Implement the operations that lease buffers.
   package func receive(socket: borrowing UDPSocket) async throws(IOError) -> ReceivedDatagram {
-    fatalError("Leasing buffers is not implemented yet")
+    var sender = sockaddr_storage()
+    let buffer = try await self.receiveDatagram(
+      on: socket.fileDescriptor,
+      sender: &sender,
+      addressCapacity: socklen_t(MemoryLayout<sockaddr_storage>.size)
+    )
+    guard let address = SocketAddress(sender) else {
+      buffer.return()
+      throw IOError(errnoCode: EAFNOSUPPORT)
+    }
+    return ReceivedDatagram(buffer: buffer, sender: address)
   }
 
   package func read(socket: borrowing UDPSocket) async throws(IOError) -> LeasedBuffer {
-    fatalError("Leasing buffers is not implemented yet")
+    var sender = sockaddr_storage()
+    return try await self.receiveDatagram(on: socket.fileDescriptor, sender: &sender, addressCapacity: 0)
+  }
+
+  /// Receives one datagram into a buffer of the executor of the largest receive size.
+  ///
+  /// - Parameters:
+  ///   - fileDescriptor: The file descriptor of the socket.
+  ///   - sender: The storage that receives the address of the sender.
+  ///   - addressCapacity: The capacity for the address of the sender, which is zero if it is not wanted.
+  private func receiveDatagram(
+    on fileDescriptor: CInt,
+    sender: inout sockaddr_storage,
+    addressCapacity: socklen_t
+  ) async throws(IOError) -> LeasedBuffer {
+    let capacity = self.receiveBufferAllocator.sizeClasses.largestSize
+    // Wait without a buffer, so that a receive that waits holds no memory.
+    try await self.waitUntilReadable(fileDescriptor)
+    var lease = self.acquireReceiveBuffer(minimumCapacity: capacity)
+    do throws(IOError) {
+      sender = try await lease.edit { span async throws(IOError) in
+        try await self.receiveDatagram(on: fileDescriptor, into: &span, addressCapacity: addressCapacity).sender
+      }
+    } catch {
+      lease.return()
+      throw error
+    }
+    return lease
   }
 
   package func close(socket: consuming UDPSocket) async throws(IOError) {

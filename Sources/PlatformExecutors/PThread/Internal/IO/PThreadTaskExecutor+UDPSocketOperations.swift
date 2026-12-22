@@ -58,13 +58,12 @@ extension PThreadTaskExecutor: UDPSocketOperationScheduler {
     try await self.current().write(socket: socket, from: buffer)
   }
 
-  // TODO: Implement the operations that lease buffers.
   public func receive(socket: borrowing UDPSocket) async throws(IOError) -> ReceivedDatagram {
-    fatalError("Leasing buffers is not implemented yet")
+    try await self.current().receive(socket: socket)
   }
 
   public func read(socket: borrowing UDPSocket) async throws(IOError) -> LeasedBuffer {
-    fatalError("Leasing buffers is not implemented yet")
+    try await self.current().read(socket: socket)
   }
 
   public func close(socket: consuming UDPSocket) async throws(IOError) {
