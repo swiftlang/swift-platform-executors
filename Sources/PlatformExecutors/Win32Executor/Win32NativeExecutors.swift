@@ -71,6 +71,7 @@ public struct POINT {
 /// (Windows) A Win32 message, as retrieved by [GetMessage](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getmessage) et al.
 ///
 /// See [MSG structure (winuser.h)](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-msg).
+@unsafe
 public struct MSG {
   /// The window this message is being sent to
   public var hwnd: HWND
@@ -777,7 +778,7 @@ public final class Win32ThreadPoolExecutor: TaskExecutor, @unchecked Sendable {
     }
     unsafe self.init(pool: pool)
     #else
-    self.init(pool: nil)
+    unsafe self.init(pool: nil)
     #endif
   }
 

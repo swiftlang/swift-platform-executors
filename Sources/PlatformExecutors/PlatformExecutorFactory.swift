@@ -102,11 +102,23 @@
 }
 
 #elseif os(Linux) || os(Android) || os(FreeBSD)
-#if canImport(FoundationEssentials)
-import FoundationEssentials
-#else
-import Foundation
+#if canImport(Glibc)
+internal import Glibc
+#elseif canImport(Musl)
+internal import Musl
+#elseif canImport(Android)
+internal import Android
 #endif
+
+/// Reads an environment variable as a `String`, using `getenv` instead of `Foundation.ProcessInfo`
+/// so `PlatformExecutors` can be built as part of the Swift toolchain before Foundation.
+@safe
+private func environmentVariable(_ name: String) -> String? {
+  guard let value = unsafe getenv(name) else {
+    return nil
+  }
+  return unsafe String(cString: value)
+}
 
 /// Provides a reasonable default executor factory for your platform.
 ///
@@ -121,10 +133,10 @@ import Foundation
 @_spi(ExperimentalCustomExecutors) public struct PlatformExecutorFactory: ExecutorFactory {
   @_spi(ExperimentalCustomExecutors) public static let mainExecutor: any MainExecutor = PThreadMainExecutor()
   public static let defaultExecutor: any TaskExecutor = {
-    let environment = ProcessInfo.processInfo.environment
     let coreCount =
-      environment["SWIFT_PLATFORM_DEFAULT_EXECUTOR_POOL_SIZE"].flatMap { Int($0) } ?? SystemCoreCount.coreCount
-    let blockingPoolSize = environment["SWIFT_PLATFORM_DEFAULT_EXECUTOR_BLOCKING_POOL_SIZE"]
+      environmentVariable("SWIFT_PLATFORM_DEFAULT_EXECUTOR_POOL_SIZE").flatMap { Int($0) }
+      ?? SystemCoreCount.coreCount
+    let blockingPoolSize = environmentVariable("SWIFT_PLATFORM_DEFAULT_EXECUTOR_BLOCKING_POOL_SIZE")
       .flatMap { Int($0) }
       .flatMap { $0 > 0 ? $0 : nil }
     return unsafe PThreadTaskExecutor(
